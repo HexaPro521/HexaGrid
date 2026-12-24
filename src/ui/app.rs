@@ -301,7 +301,7 @@ impl App {
         format!("{}{n} - HexaGrid", if self.dirty() { "● " } else { "" })
     }
     pub fn say(&mut self, t: impl Into<String>) {
-        self.toast = Some((t.into(), self.now + 4.0));
+        self.toast = Some((super::theme::keys(&t.into()), self.now + 4.0));
     }
     pub fn error(&mut self, t: impl Into<String>) {
         self.dialog = Dialog::Message(t.into());
@@ -1241,7 +1241,8 @@ impl App {
         let p = std::env::temp_dir().join(format!("HexaGrid-print-{}.html", std::process::id()));
         match std::fs::write(&p, html) {
             Ok(()) => {
-                let url = format!("file:///{}", p.display().to_string().replace('\\', "/").replace(' ', "%20"));
+                let path = p.display().to_string().replace('\\', "/").replace(' ', "%20");
+                let url = format!("file:///{}", path.trim_start_matches('/'));
                 ctx.open_url(egui::OpenUrl::new_tab(url));
                 self.say("The print page opens in your browser.");
             }

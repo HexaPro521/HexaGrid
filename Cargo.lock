@@ -1616,6 +1616,7 @@ dependencies = [
  "rust_xlsxwriter",
  "serde",
  "serde_json",
+ "winit",
  "winresource",
  "zip",
 ]

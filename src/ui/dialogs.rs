@@ -490,7 +490,7 @@ fn content(app: &mut App, ui: &mut Ui, d: &mut Dialog) -> After {
                     egui::Grid::new(("keys", i)).num_columns(2).spacing([14.0, 5.0]).show(&mut c[i], |ui| {
                         for (a, b) in half {
                             ui.label(*a);
-                            ui.label(RichText::new(*b).color(th.accent));
+                            ui.label(RichText::new(theme::keys(b)).color(th.accent));
                             ui.end_row();
                         }
                     });

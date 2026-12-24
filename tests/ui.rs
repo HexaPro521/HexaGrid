@@ -249,7 +249,7 @@ fn toolbar_and_formula_bar() {
     let mut h = start(false);
     table(&mut h);
     go(&mut h, "A1:E1");
-    h.get_by_label("Bold (Ctrl+B)").click();
+    h.get_by_label(&hexagrid::ui::theme::keys("Bold (Ctrl+B)")).click();
     h.run_steps(3);
     assert!(app(&mut h).sheet().style(pos("E1")).bold);
     h.get_by_label("Centre").click();

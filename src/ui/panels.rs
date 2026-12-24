@@ -10,7 +10,7 @@ use crate::{formula, numfmt};
 use eframe::egui::{self, Button, ComboBox, FontId, Id, Key, Rect, RichText, Sense, Stroke, StrokeKind, TextEdit, Ui, ViewportCommand, pos2, vec2};
 
 fn item(ui: &mut Ui, text: &str, keys: &str) -> bool {
-    ui.add(Button::new(text).shortcut_text(keys)).clicked()
+    ui.add(Button::new(text).shortcut_text(theme::keys(keys))).clicked()
 }
 
 fn check(ui: &mut Ui, on: bool, text: &str) -> bool {
@@ -180,7 +180,7 @@ pub fn menu(app: &mut App, ui: &mut Ui) {
             sort_items(app, ui);
             ui.separator();
             let on = app.sheet().filter.is_some();
-            if ui.add(Button::new("Filter").selected(on).shortcut_text("Ctrl+Shift+L")).clicked() {
+            if ui.add(Button::new("Filter").selected(on).shortcut_text(theme::keys("Ctrl+Shift+L"))).clicked() {
                 app.toggle_filter();
             }
             if ui.button("Data validation…").clicked() {
@@ -340,6 +340,7 @@ pub fn cell_menu(app: &mut App, ui: &mut Ui) {
 // Toolbar --------------------------------------------------------------------
 
 fn tool(ui: &mut Ui, code: char, tip: &str, on: bool) -> bool {
+    let tip = &theme::keys(tip);
     let b = Button::new(icon(code)).selected(on).frame_when_inactive(on).min_size(vec2(27.0, 28.0));
     let r = ui.add(b).on_hover_text(tip);
     r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, tip));
@@ -582,7 +583,7 @@ pub fn toolbar(app: &mut App, ui: &mut Ui) {
             }
         }
         sep(ui);
-        let r = ui.add(Button::new(RichText::new("Σ").size(17.0)).frame_when_inactive(false).min_size(vec2(27.0, 28.0))).on_hover_text("Totals (Alt+= for a sum)");
+        let r = ui.add(Button::new(RichText::new("Σ").size(17.0)).frame_when_inactive(false).min_size(vec2(27.0, 28.0))).on_hover_text(theme::keys("Totals (Alt+= for a sum)"));
         egui::Popup::menu(&r).show(|ui| {
             for (n, f) in [("Sum", "SUM"), ("Average", "AVERAGE"), ("Count", "COUNT"), ("Highest", "MAX"), ("Lowest", "MIN")] {
                 if ui.button(n).clicked() {
@@ -829,7 +830,7 @@ pub fn status(app: &mut App, ui: &mut Ui) {
             (Some((t, _)), _) => small(t.clone()).color(th.text),
             (_, Some(e)) => small(if app.can_point() { "Select cells or keep typing" } else if e.quick { "Enter" } else { "Edit" }.into()).color(th.muted),
             _ if app.painter.is_some() => small("Click a cell to apply the copied format. Esc cancels.".into()).color(th.text),
-            _ if app.ants => small("Select where to paste, then press Enter or Ctrl+V.".into()).color(th.muted),
+            _ if app.ants => small(theme::keys("Select where to paste, then press Enter or Ctrl+V.")).color(th.muted),
             _ => small("Ready".into()).color(th.muted),
         };
         ui.label(left);
@@ -838,7 +839,7 @@ pub fn status(app: &mut App, ui: &mut Ui) {
             if tool(ui, '\u{E710}', "Zoom in", false) {
                 z(app, 1.0);
             }
-            if ui.add(Button::new(small(format!("{:.0}%", app.zoom * 100.0))).frame(false).min_size(vec2(44.0, 24.0))).on_hover_text("Back to 100% (Ctrl+0)").clicked() {
+            if ui.add(Button::new(small(format!("{:.0}%", app.zoom * 100.0))).frame(false).min_size(vec2(44.0, 24.0))).on_hover_text(theme::keys("Back to 100% (Ctrl+0)")).clicked() {
                 app.zoom = 1.0;
             }
             if tool(ui, '\u{E738}', "Zoom out", false) {

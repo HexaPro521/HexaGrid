@@ -1,0 +1,139 @@
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+  # A run by hand builds and tests, but publishes nothing.
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: windows, os: windows-latest }
+          - { name: linux, os: ubuntu-22.04 }
+          - { name: macos, os: macos-latest }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+    env:
+      # The Windows program must run without the Visual C++ runtime.
+      CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS: -C target-feature=+crt-static
+      MACOSX_DEPLOYMENT_TARGET: "11.0"
+    steps:
+      - uses: actions/checkout@v4
+      - name: Set up Rust
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+      - name: Install a software renderer for the test pictures
+        if: matrix.name == 'linux'
+        run: sudo apt-get update && sudo apt-get install -y mesa-vulkan-drivers xvfb libxkbcommon-x11-0 imagemagick x11-apps
+      - name: Test
+        env:
+          SHOTS: ${{ matrix.name == 'linux' && '1' || '' }}
+        run: |
+          if [ -z "$SHOTS" ]; then unset SHOTS; fi
+          cargo test --locked
+      - name: Package for Windows
+        if: matrix.name == 'windows'
+        run: |
+          cargo build --release --locked
+          mkdir out && cp target/release/hexagrid.exe out/HexaGrid-windows-x64.exe
+      - name: Package for Linux
+        if: matrix.name == 'linux'
+        run: |
+          cargo build --release --locked
+          mkdir -p out HexaGrid
+          cp target/release/hexagrid README.md HexaGrid/
+          cp assets/icon.png HexaGrid/hexagrid.png
+          cp assets/fonts/LICENSES.txt HexaGrid/FONT-LICENSES.txt
+          tar czf out/HexaGrid-linux-x64.tar.gz HexaGrid
+      - name: Start the Linux program on a virtual screen
+        if: matrix.name == 'linux'
+        run: |
+          printf 'Item,Price\nBolt,1.5\n' > start.csv
+          Xvfb :9 -screen 0 1300x850x24 & sleep 2
+          DISPLAY=:9 HexaGrid/hexagrid start.csv & pid=$!
+          sleep 12
+          DISPLAY=:9 import -window root target/shots/program.png
+          kill $pid
+      - name: Package for macOS
+        if: matrix.name == 'macos'
+        run: |
+          rustup target add aarch64-apple-darwin x86_64-apple-darwin
+          for t in aarch64 x86_64; do cargo build --release --locked --target $t-apple-darwin; done
+          version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
+          app=HexaGrid.app/Contents
+          mkdir -p out $app/MacOS $app/Resources icon.iconset
+          lipo -create -output $app/MacOS/hexagrid target/{aarch64,x86_64}-apple-darwin/release/hexagrid
+          for n in 16 32 128 256; do sips -z $n $n assets/icon.png --out icon.iconset/icon_${n}x$n.png; done
+          iconutil -c icns icon.iconset -o $app/Resources/icon.icns
+          cp assets/fonts/LICENSES.txt $app/Resources/FONT-LICENSES.txt
+          cat > $app/Info.plist <<PLIST
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0"><dict>
+          <key>CFBundleName</key><string>HexaGrid</string>
+          <key>CFBundleIdentifier</key><string>io.github.hexapro521.hexagrid</string>
+          <key>CFBundleExecutable</key><string>hexagrid</string>
+          <key>CFBundleIconFile</key><string>icon</string>
+          <key>CFBundlePackageType</key><string>APPL</string>
+          <key>CFBundleShortVersionString</key><string>$version</string>
+          <key>CFBundleVersion</key><string>$version</string>
+          <key>LSMinimumSystemVersion</key><string>11.0</string>
+          <key>NSHighResolutionCapable</key><true/>
+          </dict></plist>
+          PLIST
+          plutil -lint $app/Info.plist
+          codesign --force --sign - HexaGrid.app
+          codesign --verify --strict HexaGrid.app
+          lipo -info $app/MacOS/hexagrid
+          ditto -c -k --keepParent HexaGrid.app out/HexaGrid-macos-universal.zip
+          $app/MacOS/hexagrid & pid=$!
+          sleep 10
+          kill $pid   # fails if the program already stopped
+      - uses: actions/upload-artifact@v4
+        with:
+          name: HexaGrid-${{ matrix.name }}
+          path: out/*
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        if: always() && matrix.name == 'linux'
+        with:
+          name: pictures
+          path: target/shots/*.png
+
+  publish:
+    needs: build
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: HexaGrid-*
+          merge-multiple: true
+          path: out
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          (cd out && sha256sum HexaGrid-* > SHA256SUMS.txt && cat SHA256SUMS.txt)
+          printf '%s\n' \
+            "| System | File |" "|---|---|" \
+            "| Windows 64-bit | HexaGrid-windows-x64.exe |" \
+            "| macOS 11+, Apple and Intel chips | HexaGrid-macos-universal.zip |" \
+            "| Linux 64-bit, glibc 2.35+ | HexaGrid-linux-x64.tar.gz |" "" \
+            "The programs are not signed. On Windows choose *More info*, then *Run anyway*. On macOS allow the app in *System Settings > Privacy & Security* after the first try." > notes.md
+          gh release create "$TAG" out/* --title "HexaGrid $TAG" --notes-file notes.md

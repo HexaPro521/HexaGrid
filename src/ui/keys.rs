@@ -7,7 +7,12 @@ use crate::ops::Axis;
 use eframe::egui::{self, Event, Key};
 
 pub fn run(app: &mut App, ctx: &egui::Context) {
-    let events = ctx.input(|i| i.events.clone());
+    let mac = cfg!(target_os = "macos");
+    let mut events = ctx.input(|i| i.events.clone());
+    // Option+= also types a character on a Mac.
+    if mac && events.iter().any(|e| matches!(e, Event::Key { key: Key::Equals, pressed: true, modifiers: m, .. } if m.alt)) {
+        events.retain(|e| !matches!(e, Event::Text(_)));
+    }
     for ev in events {
         if app.edit.is_some() {
             // A typed character started an entry; later events go to it.
@@ -34,7 +39,8 @@ pub fn run(app: &mut App, ctx: &egui::Context) {
             Event::Text(t) if !t.chars().any(char::is_control) => {
                 let m = ctx.input(|i| i.modifiers);
                 // AltGr characters arrive with Ctrl and Alt pressed.
-                if (!m.command && !m.alt) || (m.ctrl && m.alt) {
+                // Option types special characters on a Mac.
+                if !m.command && (mac || !m.alt) || m.ctrl && m.alt {
                     app.begin_edit(Some(&t), false);
                 }
             }

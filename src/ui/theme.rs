@@ -85,25 +85,77 @@ pub fn family(bold: bool, italic: bool) -> FontFamily {
     }
 }
 
+/// Shows an icon by its code in the Windows icon font.
 pub fn icon(code: char) -> RichText {
+    let code = if cfg!(windows) { code } else { bundled_icon(code) };
     RichText::new(code).font(FontId::new(15.0, FontFamily::Name("icons".into())))
+}
+
+/// The same picture in the bundled Phosphor font, for other systems.
+fn bundled_icon(code: char) -> char {
+    match code {
+        '\u{E70D}' => '\u{E136}', // caret down
+        '\u{E710}' => '\u{E3D4}', // plus
+        '\u{E711}' => '\u{E4F6}', // x
+        '\u{E71C}' => '\u{E266}', // funnel
+        '\u{E721}' => '\u{E30C}', // magnifying glass
+        '\u{E738}' => '\u{E32A}', // minus
+        '\u{E73E}' => '\u{E182}', // check
+        '\u{E749}' => '\u{E3DC}', // printer
+        '\u{E74E}' => '\u{E248}', // floppy disk
+        '\u{E771}' => '\u{E6F0}', // paint brush
+        '\u{E77F}' => '\u{E196}', // clipboard
+        '\u{E7A6}' => '\u{E08C}', // arrow right
+        '\u{E7A7}' => '\u{E08A}', // arrow left
+        '\u{E7E6}' => '\u{EC76}', // highlighter
+        '\u{E838}' => '\u{E256}', // folder
+        '\u{E8C6}' => '\u{EAE0}', // scissors
+        '\u{E8C8}' => '\u{E1CA}', // copy
+        '\u{E8CB}' => '\u{E098}', // arrows down and up
+        '\u{E8D3}' => '\u{ED34}', // underlined A
+        '\u{E8DB}' => '\u{E5C0}', // italic
+        '\u{E8DC}' => '\u{E5C4}', // underline
+        '\u{E8DD}' => '\u{E5BE}', // bold
+        '\u{E8E2}' => '\u{E486}', // align right
+        '\u{E8E3}' => '\u{E480}', // align centre
+        '\u{E8E4}' => '\u{E484}', // align left
+        c => c,
+    }
+}
+
+/// Shortcut names as this system writes them.
+pub fn keys(t: &str) -> String {
+    if cfg!(target_os = "macos") { t.replace("Ctrl", "Cmd").replace("Alt+F4", "Cmd+Q").replace("Alt", "Option") } else { t.to_string() }
+}
+
+/// Font files in the order regular, bold, italic, bold italic, icons.
+#[cfg(windows)]
+fn font_files() -> [Option<FontData>; 5] {
+    let dir = std::env::var("WINDIR").unwrap_or("C:\\Windows".into()) + "\\Fonts\\";
+    let icons = if std::path::Path::new(&format!("{dir}SegoeIcons.ttf")).exists() { "SegoeIcons.ttf" } else { "segmdl2.ttf" };
+    ["segoeui.ttf", "segoeuib.ttf", "segoeuii.ttf", "segoeuiz.ttf", icons]
+        .map(|f| std::fs::read(format!("{dir}{f}")).ok().map(FontData::from_owned))
+}
+
+#[cfg(not(windows))]
+fn font_files() -> [Option<FontData>; 5] {
+    [
+        &include_bytes!("../../assets/fonts/LiberationSans-Regular.ttf")[..],
+        &include_bytes!("../../assets/fonts/LiberationSans-Bold.ttf")[..],
+        &include_bytes!("../../assets/fonts/LiberationSans-Italic.ttf")[..],
+        &include_bytes!("../../assets/fonts/LiberationSans-BoldItalic.ttf")[..],
+        &include_bytes!("../../assets/fonts/Phosphor.ttf")[..],
+    ]
+    .map(|b| Some(FontData::from_static(b)))
 }
 
 pub fn setup(ctx: &egui::Context) {
     let mut f = FontDefinitions::default();
     let base = f.families[&FontFamily::Proportional].clone();
-    let dir = std::env::var("WINDIR").unwrap_or("C:\\Windows".into()) + "\\Fonts\\";
-    let icons = if std::path::Path::new(&format!("{dir}SegoeIcons.ttf")).exists() { "SegoeIcons.ttf" } else { "segmdl2.ttf" };
-    for (name, file) in [
-        ("regular", "segoeui.ttf"),
-        ("bold", "segoeuib.ttf"),
-        ("italic", "segoeuii.ttf"),
-        ("bolditalic", "segoeuiz.ttf"),
-        ("icons", icons),
-    ] {
+    for (name, data) in ["regular", "bold", "italic", "bolditalic", "icons"].into_iter().zip(font_files()) {
         let mut list = base.clone();
-        if let Ok(b) = std::fs::read(format!("{dir}{file}")) {
-            f.font_data.insert(name.into(), Arc::new(FontData::from_owned(b)));
+        if let Some(d) = data {
+            f.font_data.insert(name.into(), Arc::new(d));
             list.insert(0, name.into());
         }
         let fam = if name == "regular" { FontFamily::Proportional } else { FontFamily::Name(name.into()) };

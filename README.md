@@ -1,13 +1,24 @@
 # HexaGrid
 
-A native spreadsheet editor for Windows, written in Rust.
+A native spreadsheet editor for Windows, macOS and Linux, written in Rust.
+
+## Download
+
+Get the newest version from the **Releases** page:
+
+- **Windows** (64-bit): `HexaGrid-windows-x64.exe`. Run it; there is nothing to install.
+- **macOS** 11 or later (Apple and Intel chips): `HexaGrid-macos-universal.zip`. Unpack it and open HexaGrid.app.
+- **Linux** (64-bit, glibc 2.35 or later, such as Ubuntu 22.04): `HexaGrid-linux-x64.tar.gz`. Unpack it and run `./hexagrid`.
+
+The programs are not signed. Windows may show a SmartScreen warning: choose *More info*, then *Run anyway*. macOS
+blocks the first start: allow it in *System Settings > Privacy & Security*.
 
 ## Build and run
 
     cargo run --release
     cargo run --release -- "C:\path\to\book.xlsx"
 
-The program is `target\release\hexagrid.exe`. It is a single file and needs no installer.
+The program is `target/release/hexagrid` (`hexagrid.exe` on Windows).
 
 ## What it does
 
@@ -45,4 +56,9 @@ Press F1 for the keyboard shortcuts.
 | `src/io.rs`, `xlsx_read.rs`, `xlsx_write.rs` | Files |
 | `src/ui/` | Window, grid, editor, dialogs, charts |
 
-Settings and recovery files are in `%APPDATA%\HexaGrid`.
+Settings and recovery files are in `%APPDATA%\HexaGrid` on Windows, `~/Library/Application Support/HexaGrid` on macOS and
+`~/.config/HexaGrid` on Linux.
+
+The macOS and Linux versions contain the Liberation Sans and Phosphor fonts; see `assets/fonts/LICENSES.txt`.
+
+A pushed tag such as `v0.1.0` builds, tests and publishes all three versions (`.github/workflows/release.yml`).
