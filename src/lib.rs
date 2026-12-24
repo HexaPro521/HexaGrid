@@ -1,0 +1,14 @@
+//! HexaGrid: a spreadsheet editor for Windows.
+
+pub mod cond;
+pub mod engine;
+pub mod formula;
+pub mod functions;
+pub mod io;
+pub mod model;
+pub mod numfmt;
+pub mod ops;
+pub mod scalar;
+pub mod ui;
+mod xlsx_read;
+mod xlsx_write;

@@ -1,0 +1,270 @@
+# NAME|kind|arguments|description
+# kind: s = applied per element, x = whole arguments, v = volatile
+@Math
+ABS|s|number|Absolute value.
+SIGN|s|number|Sign of a number: 1, 0 or -1.
+SQRT|s|number|Square root.
+EXP|s|number|e raised to a power.
+LN|s|number|Natural logarithm.
+LOG|s|number, [base]|Logarithm, base 10 by default.
+LOG10|s|number|Base-10 logarithm.
+POWER|s|number, power|Raises a number to a power.
+MOD|s|number, divisor|Remainder of a division.
+QUOTIENT|s|numerator, denominator|Integer part of a division.
+INT|s|number|Rounds down to an integer.
+TRUNC|s|number, [digits]|Cuts off the decimals.
+ROUND|s|number, digits|Rounds to a number of digits.
+ROUNDUP|s|number, digits|Rounds away from zero.
+ROUNDDOWN|s|number, digits|Rounds toward zero.
+MROUND|s|number, multiple|Rounds to the nearest multiple.
+CEILING|s|number, significance|Rounds up to a multiple.
+FLOOR|s|number, significance|Rounds down to a multiple.
+CEILING.MATH|s|number, [significance]|Rounds up to a multiple.
+FLOOR.MATH|s|number, [significance]|Rounds down to a multiple.
+EVEN|s|number|Rounds away from zero to an even integer.
+ODD|s|number|Rounds away from zero to an odd integer.
+FACT|s|number|Factorial.
+COMBIN|s|number, chosen|Number of combinations.
+PERMUT|s|number, chosen|Number of permutations.
+PI|s||The number pi.
+SIN|s|radians|Sine.
+COS|s|radians|Cosine.
+TAN|s|radians|Tangent.
+ASIN|s|number|Arcsine.
+ACOS|s|number|Arccosine.
+ATAN|s|number|Arctangent.
+ATAN2|s|x, y|Arctangent from coordinates.
+SINH|s|number|Hyperbolic sine.
+COSH|s|number|Hyperbolic cosine.
+TANH|s|number|Hyperbolic tangent.
+DEGREES|s|radians|Radians to degrees.
+RADIANS|s|degrees|Degrees to radians.
+RAND|v||Random number from 0 to 1.
+RANDBETWEEN|v|bottom, top|Random integer in a range.
+BITAND|s|a, b|Bitwise AND.
+BITOR|s|a, b|Bitwise OR.
+BITXOR|s|a, b|Bitwise XOR.
+BASE|s|number, radix, [min_length]|Converts a number to text in another base.
+DECIMAL|s|text, radix|Converts text in another base to a number.
+DEC2BIN|s|number, [places]|Decimal to binary.
+DEC2HEX|s|number, [places]|Decimal to hexadecimal.
+BIN2DEC|s|number|Binary to decimal.
+HEX2DEC|s|number|Hexadecimal to decimal.
+ROMAN|s|number|Number as a Roman numeral.
+SUM|x|number1, ...|Adds numbers.
+PRODUCT|x|number1, ...|Multiplies numbers.
+SUMSQ|x|number1, ...|Sum of squares.
+SUMIF|x|range, criteria, [sum_range]|Adds the cells that meet a condition.
+SUMIFS|x|sum_range, range1, criteria1, ...|Adds the cells that meet all conditions.
+SUMPRODUCT|x|array1, ...|Multiplies matching elements and adds the results.
+SUMXMY2|x|array_x, array_y|Sum of squared differences.
+SUMX2MY2|x|array_x, array_y|Sum of the differences of squares.
+SUBTOTAL|v|function_num, ref1, ...|Subtotal that skips filtered rows.
+AGGREGATE|v|function_num, options, ref1, ...|Aggregate that can skip errors and hidden rows.
+GCD|x|number1, ...|Greatest common divisor.
+LCM|x|number1, ...|Least common multiple.
+MMULT|x|array1, array2|Matrix product.
+MDETERM|x|array|Matrix determinant.
+MINVERSE|x|array|Inverse of a matrix.
+MUNIT|x|size|Identity matrix.
+@Statistics
+AVERAGE|x|number1, ...|Arithmetic mean.
+AVERAGEA|x|value1, ...|Mean that counts text as 0 and TRUE as 1.
+AVERAGEIF|x|range, criteria, [average_range]|Mean of the cells that meet a condition.
+AVERAGEIFS|x|average_range, range1, criteria1, ...|Mean of the cells that meet all conditions.
+COUNT|x|value1, ...|Counts numbers.
+COUNTA|x|value1, ...|Counts non-empty values.
+COUNTBLANK|x|range|Counts empty cells.
+COUNTIF|x|range, criteria|Counts the cells that meet a condition.
+COUNTIFS|x|range1, criteria1, ...|Counts the rows that meet all conditions.
+MIN|x|number1, ...|Smallest number.
+MAX|x|number1, ...|Largest number.
+MINIFS|x|min_range, range1, criteria1, ...|Smallest value that meets all conditions.
+MAXIFS|x|max_range, range1, criteria1, ...|Largest value that meets all conditions.
+MEDIAN|x|number1, ...|Middle value.
+MODE|x|number1, ...|Most frequent number.
+MODE.SNGL|x|number1, ...|Most frequent number.
+STDEV|x|number1, ...|Sample standard deviation.
+STDEV.S|x|number1, ...|Sample standard deviation.
+STDEV.P|x|number1, ...|Population standard deviation.
+STDEVP|x|number1, ...|Population standard deviation.
+VAR|x|number1, ...|Sample variance.
+VAR.S|x|number1, ...|Sample variance.
+VAR.P|x|number1, ...|Population variance.
+VARP|x|number1, ...|Population variance.
+AVEDEV|x|number1, ...|Mean absolute deviation.
+DEVSQ|x|number1, ...|Sum of squared deviations.
+GEOMEAN|x|number1, ...|Geometric mean.
+HARMEAN|x|number1, ...|Harmonic mean.
+SKEW|x|number1, ...|Skewness.
+KURT|x|number1, ...|Excess kurtosis.
+LARGE|x|array, k|k-th largest value.
+SMALL|x|array, k|k-th smallest value.
+RANK|x|number, ref, [ascending]|Rank within a list.
+RANK.EQ|x|number, ref, [ascending]|Rank within a list.
+RANK.AVG|x|number, ref, [ascending]|Rank, averaged over ties.
+PERCENTILE|x|array, k|Percentile, inclusive.
+PERCENTILE.INC|x|array, k|Percentile, inclusive.
+PERCENTILE.EXC|x|array, k|Percentile, exclusive.
+QUARTILE|x|array, quart|Quartile, inclusive.
+QUARTILE.INC|x|array, quart|Quartile, inclusive.
+TRIMMEAN|x|array, percent|Mean without the outer values.
+CORREL|x|array1, array2|Correlation coefficient.
+PEARSON|x|array1, array2|Correlation coefficient.
+RSQ|x|known_ys, known_xs|Square of the correlation.
+COVAR|x|array1, array2|Population covariance.
+COVARIANCE.P|x|array1, array2|Population covariance.
+COVARIANCE.S|x|array1, array2|Sample covariance.
+SLOPE|x|known_ys, known_xs|Slope of the regression line.
+INTERCEPT|x|known_ys, known_xs|Intercept of the regression line.
+FORECAST|x|x, known_ys, known_xs|Predicts a value by linear regression.
+FORECAST.LINEAR|x|x, known_ys, known_xs|Predicts a value by linear regression.
+FREQUENCY|x|data, bins|Counts values per interval.
+STANDARDIZE|s|x, mean, standard_dev|Normalized value (z-score).
+NORM.DIST|s|x, mean, standard_dev, cumulative|Normal distribution.
+NORM.INV|s|probability, mean, standard_dev|Inverse of the normal distribution.
+NORM.S.DIST|s|z, cumulative|Standard normal distribution.
+NORM.S.INV|s|probability|Inverse of the standard normal distribution.
+CONFIDENCE.NORM|s|alpha, standard_dev, size|Confidence interval of a mean.
+BINOM.DIST|s|successes, trials, probability, cumulative|Binomial distribution.
+POISSON.DIST|s|x, mean, cumulative|Poisson distribution.
+EXPON.DIST|s|x, lambda, cumulative|Exponential distribution.
+@Logic
+IF|x|condition, value_if_true, [value_if_false]|Chooses between two values.
+IFS|x|condition1, value1, ...|Returns the value of the first true condition.
+IFERROR|x|value, value_if_error|Replaces an error.
+IFNA|x|value, value_if_na|Replaces #N/A.
+AND|x|logical1, ...|TRUE if all are true.
+OR|x|logical1, ...|TRUE if any is true.
+XOR|x|logical1, ...|TRUE if an odd number is true.
+NOT|s|logical|Reverses a logical value.
+TRUE|s||The value TRUE.
+FALSE|s||The value FALSE.
+SWITCH|x|expression, value1, result1, ...|Picks the result that matches a value.
+LET|x|name1, value1, calculation, ...|Names intermediate results.
+@Lookup
+VLOOKUP|x|value, table, column, [approximate]|Looks up a value in the first column.
+HLOOKUP|x|value, table, row, [approximate]|Looks up a value in the first row.
+LOOKUP|x|value, lookup_vector, [result_vector]|Looks up a value in a sorted vector.
+XLOOKUP|x|value, lookup_array, return_array, [if_not_found], [match_mode], [search_mode]|Looks up a value anywhere.
+MATCH|x|value, lookup_array, [match_type]|Position of a value.
+XMATCH|x|value, lookup_array, [match_mode], [search_mode]|Position of a value.
+INDEX|x|array, row, [column]|Value at a position.
+CHOOSE|x|index, value1, ...|Picks a value by number.
+OFFSET|v|reference, rows, columns, [height], [width]|Reference moved from a start cell.
+INDIRECT|v|text|Reference given as text.
+ROW|x|[reference]|Row number.
+COLUMN|x|[reference]|Column number.
+ROWS|x|array|Number of rows.
+COLUMNS|x|array|Number of columns.
+ADDRESS|s|row, column, [absolute], [a1], [sheet]|Cell address as text.
+TRANSPOSE|x|array|Swaps rows and columns.
+FORMULATEXT|x|reference|Formula of a cell as text.
+HYPERLINK|s|url, [label]|Link text.
+@Arrays
+FILTER|x|array, include, [if_empty]|Keeps the rows that meet a condition.
+SORT|x|array, [index], [order], [by_column]|Sorts an array.
+SORTBY|x|array, by1, [order1], ...|Sorts an array by other arrays.
+UNIQUE|x|array, [by_column], [exactly_once]|Removes duplicates.
+SEQUENCE|x|rows, [columns], [start], [step]|Series of numbers.
+RANDARRAY|v|[rows], [columns], [min], [max], [integer]|Array of random numbers.
+TAKE|x|array, rows, [columns]|Rows or columns from the start or end.
+DROP|x|array, rows, [columns]|Leaves out rows or columns.
+CHOOSECOLS|x|array, column1, ...|Picks columns.
+CHOOSEROWS|x|array, row1, ...|Picks rows.
+VSTACK|x|array1, ...|Stacks arrays vertically.
+HSTACK|x|array1, ...|Places arrays side by side.
+TOCOL|x|array, [ignore]|Turns an array into one column.
+TOROW|x|array, [ignore]|Turns an array into one row.
+@Text
+LEFT|s|text, [count]|First characters.
+RIGHT|s|text, [count]|Last characters.
+MID|s|text, start, count|Characters from the middle.
+LEN|s|text|Number of characters.
+UPPER|s|text|Upper case.
+LOWER|s|text|Lower case.
+PROPER|s|text|Capitalizes each word.
+TRIM|s|text|Removes extra spaces.
+CLEAN|s|text|Removes control characters.
+SUBSTITUTE|s|text, old, new, [instance]|Replaces text.
+REPLACE|s|text, start, count, new|Replaces characters by position.
+FIND|s|find, within, [start]|Position of text, case-sensitive.
+SEARCH|s|find, within, [start]|Position of text, with wildcards.
+REPT|s|text, times|Repeats text.
+EXACT|s|text1, text2|Compares text, case-sensitive.
+VALUE|s|text|Converts text to a number.
+NUMBERVALUE|s|text, [decimal], [group]|Converts text with given separators.
+TEXT|s|value, format|Formats a value as text.
+FIXED|s|number, [decimals], [no_commas]|Number as text with fixed decimals.
+DOLLAR|s|number, [decimals]|Number as currency text.
+CHAR|s|number|Character for a code.
+CODE|s|text|Code of the first character.
+UNICHAR|s|number|Unicode character.
+UNICODE|s|text|Unicode code point.
+T|s|value|Text, or empty text.
+N|s|value|Value as a number.
+TEXTBEFORE|s|text, delimiter, [instance]|Text before a delimiter.
+TEXTAFTER|s|text, delimiter, [instance]|Text after a delimiter.
+TEXTSPLIT|x|text, column_delimiter, [row_delimiter]|Splits text into cells.
+CONCAT|x|text1, ...|Joins text.
+CONCATENATE|x|text1, ...|Joins text.
+TEXTJOIN|x|delimiter, ignore_empty, text1, ...|Joins text with a delimiter.
+@Date
+TODAY|v||Current date.
+NOW|v||Current date and time.
+DATE|s|year, month, day|Date from its parts.
+TIME|s|hour, minute, second|Time from its parts.
+YEAR|s|date|Year.
+MONTH|s|date|Month, 1 to 12.
+DAY|s|date|Day of the month.
+HOUR|s|time|Hour.
+MINUTE|s|time|Minute.
+SECOND|s|time|Second.
+WEEKDAY|s|date, [type]|Day of the week.
+WEEKNUM|s|date, [type]|Week of the year.
+ISOWEEKNUM|s|date|ISO week of the year.
+EDATE|s|start_date, months|Date some months away.
+EOMONTH|s|start_date, months|Last day of a month.
+DATEVALUE|s|text|Text to a date.
+TIMEVALUE|s|text|Text to a time.
+DAYS|s|end_date, start_date|Days between dates.
+DAYS360|s|start_date, end_date|Days between dates in a 360-day year.
+DATEDIF|s|start_date, end_date, unit|Difference in "Y", "M", "D", "MD", "YM" or "YD".
+YEARFRAC|s|start_date, end_date, [basis]|Difference as a fraction of a year.
+NETWORKDAYS|x|start_date, end_date, [holidays]|Working days between dates.
+WORKDAY|x|start_date, days, [holidays]|Date some working days away.
+@Finance
+PMT|s|rate, periods, present_value, [future_value], [type]|Payment of a loan.
+IPMT|s|rate, period, periods, present_value, [future_value], [type]|Interest part of a payment.
+PPMT|s|rate, period, periods, present_value, [future_value], [type]|Principal part of a payment.
+PV|s|rate, periods, payment, [future_value], [type]|Present value.
+FV|s|rate, periods, payment, [present_value], [type]|Future value.
+NPER|s|rate, payment, present_value, [future_value], [type]|Number of periods.
+RATE|s|periods, payment, present_value, [future_value], [type], [guess]|Interest rate per period.
+NPV|x|rate, value1, ...|Net present value.
+IRR|x|values, [guess]|Internal rate of return.
+XNPV|x|rate, values, dates|Net present value for dated cash flows.
+XIRR|x|values, dates, [guess]|Internal rate of return for dated cash flows.
+SLN|s|cost, salvage, life|Straight-line depreciation.
+SYD|s|cost, salvage, life, period|Sum-of-years depreciation.
+DDB|s|cost, salvage, life, period, [factor]|Double-declining depreciation.
+EFFECT|s|nominal_rate, periods|Effective annual rate.
+NOMINAL|s|effective_rate, periods|Nominal annual rate.
+@Information
+ISNUMBER|s|value|TRUE for a number.
+ISTEXT|s|value|TRUE for text.
+ISNONTEXT|s|value|TRUE for anything but text.
+ISLOGICAL|s|value|TRUE for a logical value.
+ISBLANK|s|value|TRUE for an empty cell.
+ISERROR|s|value|TRUE for any error.
+ISERR|s|value|TRUE for any error except #N/A.
+ISNA|s|value|TRUE for #N/A.
+ISEVEN|s|number|TRUE for an even number.
+ISODD|s|number|TRUE for an odd number.
+ISREF|x|value|TRUE for a reference.
+ISFORMULA|x|reference|TRUE if the cell has a formula.
+ERROR.TYPE|s|value|Number of an error type.
+TYPE|s|value|Number of a data type.
+NA|s||The error #N/A.
+SHEET|x|[value]|Number of a sheet.
+SHEETS|x||Number of sheets.
