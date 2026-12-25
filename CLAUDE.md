@@ -1,0 +1,23 @@
+# HexaGrid
+
+HexaGrid is a spreadsheet editor for Windows, Linux, macOS and the browser, written in Rust with egui/eframe.
+It is one of eleven Hexa apps that look and work alike. `README.md` says what it can do.
+
+## Code
+- `model.rs`: workbook, sheets, cells. `formula.rs`, `engine.rs`, `functions.rs`, `scalar.rs`: parser, recalculation, functions.
+- `ops.rs`: edits of several cells. `numfmt.rs`, `cond.rs`: formats. `io.rs`, `xlsx_read.rs`, `xlsx_write.rs`: files.
+- `ui/`: window, grid, editor, dialogs, charts. `ui/web.rs` with `web/bridge.js`: the browser.
+
+## Checks
+- Run `cargo test` before every commit and, after touching `#[cfg]` lines or web code, build the website.
+- `tests/calc.rs`, `tests/files.rs`, `tests/ui.rs`. With `SHOTS=1` the last one stores pictures in `target/shots`.
+- Website: `web/build.sh` writes `dist/web`.
+
+## Rules
+- Its files end in `.hexagrid`. Older `.hexa` files must keep opening.
+- The look comes from `vendor/hexa-ui`, a copy of the shared `Software\Shared\hexa-ui`. Never edit the copy: change the
+  shared one and run `Software\Shared\sync.ps1`. Without that folder, leave the shared look as it is and say so.
+- For colours use `hexa_ui::Palette` or this app's own theme constants. Dark is the default and greys stay neutral.
+- Releases and the website are made only with `Software\release.ps1`. Raise the version in `Cargo.toml` first.
+- Commit every finished change once its tests pass. Push and publish only when asked.
+- The `target` folder holds only build output.
