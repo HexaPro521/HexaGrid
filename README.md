@@ -60,8 +60,9 @@ about 3 million filled cells.
 
 ## Web version
 
-    web/build.sh                      # builds into dist/web
-    netlify deploy --prod --no-build  # uploads it
+    web/build.sh    # builds into dist/web
+
+It is live at <https://hexapro521.github.io/HexaGrid/>. `..\release.ps1 HexaGrid -For web`, then `..\release.ps1 HexaGrid -Site`, updates it.
 
 This needs `rustup target add wasm32-unknown-unknown` and `wasm-bindgen` in the version that `Cargo.lock` names.
 Files stay in the browser: opening reads them on the page, and saving puts them in the downloads folder.
