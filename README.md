@@ -29,7 +29,11 @@ The program is `target/release/hexagrid` (`hexagrid.exe` on Windows).
 - **Format**: fonts, colours, borders, alignment, wrapping, merged cells, number formats, conditional formatting.
 - **Data**: sort, filter, find and replace, validation lists, duplicate removal, names, notes.
 - **Charts**: column, stacked column, bar, line, area, scatter, pie, doughnut.
-- **Files**: `.xlsx`, `.csv`, `.tsv`, and its own `.hexa`. Exports `.html`. Prints through the browser.
+- **Files**: its own `.hexagrid` (older versions: `.hexa`), `.xlsx`, `.csv`, `.tsv`. Exports `.html`. Prints through the browser.
+- **Graphics**: drawn on the GPU with Vulkan on Windows and Linux (DirectX 12 as the backup on Windows) and Metal on
+  macOS. OpenGL is used only if none of these work. The Help window (F1) shows what is in use.
+- **Animations**: short, and never in the way of typing. *View > Animations* turns them off; by default HexaGrid follows
+  the system's "reduce motion" setting.
 - **Safety**: undo for 200 steps, unsaved work is stored every 30 seconds and offered after a crash.
 
 Press F1 for the keyboard shortcuts.
@@ -44,6 +48,30 @@ Press F1 for the keyboard shortcuts.
 
     cargo test
     set SHOTS=1 && cargo test --test ui     (stores pictures in target\shots)
+
+## 32-bit computers
+
+    rustup target add i686-pc-windows-msvc
+    cargo build --release --target i686-pc-windows-msvc
+
+For Linux, `cargo zigbuild` builds `i686-unknown-linux-gnu.2.31` and `armv7-unknown-linux-gnueabihf.2.31` on any system.
+A 32-bit program can use only 2 to 4 GB of memory, so it refuses workbooks with a sheet of more than 128 MB unpacked,
+about 3 million filled cells.
+
+## Web version
+
+    web/build.sh                      # builds into dist/web
+    netlify deploy --prod --no-build  # uploads it
+
+This needs `rustup target add wasm32-unknown-unknown` and `wasm-bindgen` in the version that `Cargo.lock` names.
+Files stay in the browser: opening reads them on the page, and saving puts them in the downloads folder.
+It draws with WebGPU, or with WebGL 2 where that is missing. `web/bridge.js` holds the browser side.
+
+## Graphics speed
+
+    cargo run --release --example gpu_bench
+
+Set `WGPU_BACKEND` to `vulkan`, `dx12`, `metal` or `gl` to compare them. The same variable works for HexaGrid itself.
 
 ## Source
 
@@ -62,3 +90,13 @@ Settings and recovery files are in `%APPDATA%\HexaGrid` on Windows, `~/Library/A
 The macOS and Linux versions contain the Liberation Sans and Phosphor fonts; see `assets/fonts/LICENSES.txt`.
 
 A pushed tag such as `v0.1.0` builds, tests and publishes all three versions (`.github/workflows/release.yml`).
+
+## Releases
+
+`release.ps1` in the folder above this one makes the downloads of every Hexa app in the same way:
+
+    ..\release.ps1 HexaGrid
+
+They go to `Releases\HexaGrid\<version>` there, as `HexaGrid-<version>-<system>`, with their checksums.
+The look (colours, fonts, the gradient, icons) is shared too: change it in `Shared\hexa-ui`, then run
+`Shared\sync.ps1`, which updates the copy in `vendor/hexa-ui`.

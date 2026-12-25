@@ -12,10 +12,16 @@ const NONE: Modifiers = Modifiers::NONE;
 const CTRL: Modifiers = Modifiers { ctrl: true, command: true, ..Modifiers::NONE };
 
 fn start(dark: bool) -> H {
+    start_at(dark, 0.25)
+}
+
+/// `step`: seconds that pass with each picture.
+fn start_at(dark: bool, step: f32) -> H {
     let mut app = App::new(None);
     app.settings.dark = Some(dark);
+    app.settings.motion = Some(true);
     let mut app = Some(app);
-    let mut b = Harness::builder().with_size(vec2(1280.0, 800.0));
+    let mut b = Harness::builder().with_size(vec2(1280.0, 800.0)).with_step_dt(step);
     if std::env::var_os("SHOTS").is_some() {
         b = b.wgpu();
     }
@@ -542,7 +548,7 @@ fn dump_file() {
 /// Every file type saves through the app and opens again; a web page is written for printing.
 #[test]
 fn save_and_reopen_every_type() {
-    for ext in ["xlsx", "hexa", "csv", "tsv"] {
+    for ext in ["hexagrid", "hexa", "xlsx", "csv", "tsv"] {
         let mut h = start(false);
         table(&mut h);
         let p = std::path::absolute(format!("target/again.{ext}")).unwrap();
@@ -593,4 +599,73 @@ fn dropping_a_file_opens_it_after_asking() {
     h.get_by_label("Don't save").click();
     h.run_steps(4);
     assert_eq!(text(&mut h, "B2"), "2");
+}
+
+/// A picture of this very moment, unlike `shot`.
+fn frame(h: &mut H, name: &str) {
+    if std::env::var_os("SHOTS").is_some() {
+        std::fs::create_dir_all("target/shots").unwrap();
+        h.render().unwrap().save(format!("target/shots/{name}.png")).unwrap();
+    }
+}
+
+#[test]
+fn charts_grow_in_and_follow_their_values() {
+    let mut h = start_at(false, 1.0 / 60.0);
+    table(&mut h);
+    app(&mut h).go_to("A1:D5");
+    for (i, k) in [ChartKind::Column, ChartKind::Pie, ChartKind::Line].into_iter().enumerate() {
+        app(&mut h).go_to("A1:D5");
+        app(&mut h).add_chart(k);
+        let (x, y) = ([20.0, 480.0, 20.0][i], [130.0, 130.0, 420.0][i]);
+        app(&mut h).on_sheet(|s| {
+            let c = s.charts.last_mut().unwrap();
+            (c.x, c.y, c.w, c.h) = (x, y, 440.0, 270.0);
+        });
+    }
+    app(&mut h).motion.reset();
+    h.run_steps(8);
+    assert!(app(&mut h).motion.busy);
+    frame(&mut h, "motion_charts");
+    h.run_steps(60);
+    assert!(!app(&mut h).motion.busy, "at rest");
+    put(&mut h, &[("B2", "300")]);
+    assert!(app(&mut h).motion.busy, "marks move to the new value");
+    dialogs::open_format(app(&mut h));
+    h.run_steps(5);
+    frame(&mut h, "motion_dialog");
+    app(&mut h).dialog = dialogs::Dialog::None;
+    h.run_steps(60);
+    frame(&mut h, "motion_charts_end");
+    assert!(!app(&mut h).motion.busy, "at rest again");
+}
+
+#[test]
+fn animations_move_and_can_be_turned_off() {
+    let mut h = start_at(false, 1.0 / 60.0);
+    table(&mut h);
+    go(&mut h, "A1");
+    h.run_steps(20);
+    assert!(!app(&mut h).motion.busy, "at rest");
+    // The state changes at once; the outline follows.
+    app(&mut h).go_to("D4");
+    h.step();
+    assert_eq!(app(&mut h).cursor(), pos("D4"));
+    assert!(app(&mut h).motion.outline[0] < -50.0);
+    frame(&mut h, "motion_glide");
+    h.run_steps(20);
+    assert_eq!(app(&mut h).motion.outline, [0.0; 4]);
+    // A long jump scrolls at once, and the picture catches up without overshoot.
+    app(&mut h).go_to("A9000");
+    h.step();
+    let (s, l) = (app(&mut h).view().scroll.1, app(&mut h).motion.scroll.1);
+    assert!(s > 100_000.0 && l < 0.0 && l > -800.0, "{s} {l}");
+    h.run_steps(20);
+    assert_eq!(app(&mut h).motion.scroll, (0.0, 0.0));
+    assert!(!app(&mut h).motion.busy, "at rest again");
+    app(&mut h).settings.motion = Some(false);
+    app(&mut h).go_to("B2");
+    h.step();
+    let m = &app(&mut h).motion;
+    assert!(!m.busy && m.outline == [0.0; 4] && m.scroll == (0.0, 0.0));
 }

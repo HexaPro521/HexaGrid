@@ -62,12 +62,20 @@ pub struct Snap {
     sel: Sel,
 }
 
-#[derive(Serialize, Deserialize, Default, Clone)]
+#[derive(Serialize, Deserialize, Clone)]
 #[serde(default)]
 pub struct Settings {
     pub recent: Vec<PathBuf>,
+    /// Animations. None follows the system.
+    pub motion: Option<bool>,
     /// None follows Windows.
     pub dark: Option<bool>,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Settings { recent: vec![], motion: None, dark: Some(true) }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -134,11 +142,16 @@ pub struct App {
     pub data_dir: Option<PathBuf>,
     pub recovery: Option<Recovery>,
     pub quit: bool,
+    /// Asks the browser for a file; only used by the web version.
+    pub pick: bool,
     pub rename: Option<(SheetId, String)>,
     pub painter: Option<Arc<Style>>,
     pub last_color: Rgb,
     pub last_fill: Rgb,
     pub now: f64,
+    pub motion: super::motion::Motion,
+    /// The graphics device in use, for the Help window.
+    pub graphics: String,
     /// Where the active cell was drawn.
     pub cursor_rect: egui::Rect,
     /// Text typed into the name box.
@@ -146,62 +159,17 @@ pub struct App {
     pub stats: Option<(StatsKey, Option<Stats>)>,
 }
 
+/// Seconds that a message stays in the status bar.
+pub const TOAST_TIME: f64 = 4.0;
+
 pub type StatsKey = (SheetId, u64, u64, Vec<Range>);
 /// Sum, numbers, filled cells, lowest, highest.
 pub type Stats = (f64, usize, usize, f64, f64);
 
-/// Unsaved work is stored here from time to time.
-pub struct Recovery {
-    pub file: PathBuf,
-    lock_path: PathBuf,
-    lock: Option<std::fs::File>,
-    pub rev: u64,
-    pub at: f64,
-}
-
-impl Recovery {
-    fn new(dir: &Path) -> Option<Recovery> {
-        std::fs::create_dir_all(dir).ok()?;
-        let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).ok()?.as_millis();
-        let id = format!("{stamp}-{}", std::process::id());
-        let lock_path = dir.join(format!("{id}.lock"));
-        let lock = std::fs::File::create(&lock_path).ok()?;
-        lock.try_lock().ok()?;
-        Some(Recovery { file: dir.join(format!("{id}.hexa")), lock_path, lock: Some(lock), rev: 0, at: 0.0 })
-    }
-
-    /// Files left by a session that did not close. Only one session gets each.
-    fn orphans(dir: &Path) -> Vec<PathBuf> {
-        let Ok(rd) = std::fs::read_dir(dir) else { return vec![] };
-        let mut out = vec![];
-        for p in rd.flatten().map(|e| e.path()).filter(|p| p.extension().is_some_and(|e| e == "lock")) {
-            let free = std::fs::OpenOptions::new().write(true).open(&p).is_ok_and(|f| f.try_lock().is_ok());
-            if free {
-                let doc = p.with_extension("hexa");
-                if doc.exists() {
-                    out.push(doc);
-                } else {
-                    let _ = std::fs::remove_file(&p);
-                }
-            }
-        }
-        out.sort();
-        out
-    }
-
-    pub fn discard(doc: &Path) {
-        let _ = std::fs::remove_file(doc);
-        let _ = std::fs::remove_file(doc.with_extension("lock"));
-    }
-}
-
-impl Drop for Recovery {
-    fn drop(&mut self) {
-        self.lock = None;
-        let _ = std::fs::remove_file(&self.file);
-        let _ = std::fs::remove_file(&self.lock_path);
-    }
-}
+#[cfg(not(target_arch = "wasm32"))]
+pub use super::recovery::Recovery;
+#[cfg(target_arch = "wasm32")]
+pub use super::web::Recovery;
 
 impl App {
     /// `data_dir` holds settings and recovery files; `None` keeps nothing.
@@ -212,8 +180,15 @@ impl App {
             .and_then(|d| std::fs::read(d.join("settings.json")).ok())
             .and_then(|b| serde_json::from_slice(&b).ok())
             .unwrap_or_default();
+        // The web version fills in its own settings and recovery.
+        #[cfg(target_arch = "wasm32")]
+        let (recovery, orphans): (Option<Recovery>, Vec<PathBuf>) = (None, vec![]);
+        #[cfg(not(target_arch = "wasm32"))]
         let rdir = data_dir.as_ref().map(|d| d.join("recovery"));
+        #[cfg(not(target_arch = "wasm32"))]
         let orphans = rdir.as_deref().map(Recovery::orphans).unwrap_or_default();
+        #[cfg(not(target_arch = "wasm32"))]
+        let recovery = rdir.as_deref().and_then(Recovery::new);
         App {
             eng: Engine::new(&wb),
             active: wb.sheets[0].id,
@@ -239,14 +214,17 @@ impl App {
             fit_rows: vec![],
             page_rows: 20,
             settings,
-            recovery: rdir.as_deref().and_then(Recovery::new),
+            recovery,
             data_dir,
             quit: false,
+            pick: false,
             rename: None,
             painter: None,
             last_color: [192, 40, 40],
             last_fill: [255, 230, 140],
             now: 0.0,
+            motion: Default::default(),
+            graphics: String::new(),
             cursor_rect: egui::Rect::ZERO,
             name_box: None,
             stats: None,
@@ -300,8 +278,11 @@ impl App {
         let n = self.path.as_ref().and_then(|p| p.file_name()).map_or("Untitled".into(), |n| n.to_string_lossy().to_string());
         format!("{}{n} - HexaGrid", if self.dirty() { "● " } else { "" })
     }
+    pub fn animated(&self) -> bool {
+        self.settings.motion.unwrap_or(!super::motion::reduced())
+    }
     pub fn say(&mut self, t: impl Into<String>) {
-        self.toast = Some((super::theme::keys(&t.into()), self.now + 4.0));
+        self.toast = Some((super::theme::keys(&t.into()), self.now + TOAST_TIME));
     }
     pub fn error(&mut self, t: impl Into<String>) {
         self.dialog = Dialog::Message(t.into());
@@ -1102,9 +1083,12 @@ impl App {
         match next {
             Next::New => self.load_book(Workbook::default(), None, vec![]),
             Next::Open(Some(p)) => self.open(&p),
+            #[cfg(target_arch = "wasm32")]
+            Next::Open(None) => self.pick = true,
+            #[cfg(not(target_arch = "wasm32"))]
             Next::Open(None) => {
                 let f = rfd::FileDialog::new()
-                    .add_filter("Spreadsheets", &["xlsx", "xlsm", "hexa", "csv", "tsv", "txt"])
+                    .add_filter("Spreadsheets", &[io::EXT, "hexa", "xlsx", "xlsm", "csv", "tsv", "txt"])
                     .add_filter("All files", &["*"]);
                 if let Some(p) = f.pick_file() {
                     self.open(&p);
@@ -1131,19 +1115,24 @@ impl App {
         self.path = path;
         self.lossy = lossy;
         self.cache = Cache::default();
+        self.motion.reset();
         self.reveal = true;
         if let Some(r) = &mut self.recovery {
-            let _ = std::fs::remove_file(&r.file);
+            r.clear();
             r.rev = self.rev;
         }
     }
 
     pub fn open(&mut self, p: &Path) {
-        match io::load(p) {
+        #[cfg(target_arch = "wasm32")]
+        let loaded = io::read(p, &super::web::take_file());
+        #[cfg(not(target_arch = "wasm32"))]
+        let loaded = io::load(p);
+        match loaded {
             Ok(l) => {
                 let warn = l.warnings.clone();
                 // Macro and template files are never overwritten; they save as a new file.
-                let keep = matches!(io::extension(p).as_str(), "xlsx" | "hexa" | "csv" | "tsv" | "tab" | "txt");
+                let keep = matches!(io::extension(p).as_str(), "xlsx" | io::EXT | "hexa" | "csv" | "tsv" | "tab" | "txt");
                 self.load_book(l.wb, keep.then(|| p.to_path_buf()), l.warnings);
                 self.remember(p);
                 if !warn.is_empty() {
@@ -1158,6 +1147,10 @@ impl App {
     }
 
     fn remember(&mut self, p: &Path) {
+        // Browsers give no path to come back to.
+        if cfg!(target_arch = "wasm32") {
+            return;
+        }
         let p = std::path::absolute(p).unwrap_or(p.to_path_buf());
         self.settings.recent.retain(|r| *r != p);
         self.settings.recent.insert(0, p);
@@ -1165,6 +1158,14 @@ impl App {
         self.save_settings();
     }
 
+    #[cfg(target_arch = "wasm32")]
+    pub fn save_settings(&self) {
+        if let Ok(t) = serde_json::to_string(&self.settings) {
+            super::web::save_settings(&t);
+        }
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
     pub fn save_settings(&self) {
         if let Some(d) = &self.data_dir
             && let Ok(b) = serde_json::to_vec_pretty(&self.settings)
@@ -1192,17 +1193,26 @@ impl App {
             return false;
         }
         let name = self.path.as_ref().and_then(|p| p.file_stem()).map_or("Untitled".into(), |s| s.to_string_lossy().to_string());
+        #[cfg(target_arch = "wasm32")]
+        {
+            let ext = self.path.as_ref().map(|p| io::extension(p)).unwrap_or_default();
+            let ext = ["xlsx", "csv", "tsv"].into_iter().find(|e| *e == ext).unwrap_or(io::EXT);
+            self.dialog = Dialog::Download { name, ext, then: None };
+            false
+        }
+        #[cfg(not(target_arch = "wasm32"))]
         let f = rfd::FileDialog::new()
+            .add_filter("HexaGrid workbook", &[io::EXT])
             .add_filter("Excel workbook", &["xlsx"])
-            .add_filter("HexaGrid workbook", &["hexa"])
             .add_filter("CSV, current sheet", &["csv"])
             .add_filter("Tab-separated text, current sheet", &["tsv"])
             .add_filter("Web page, current sheet", &["html"])
             .set_file_name(name);
+        #[cfg(not(target_arch = "wasm32"))]
         match f.save_file() {
             Some(mut p) => {
                 if p.extension().is_none() {
-                    p.set_extension("xlsx");
+                    p.set_extension(io::EXT);
                 }
                 self.save_to(&p)
             }
@@ -1211,7 +1221,11 @@ impl App {
     }
 
     pub fn save_to(&mut self, p: &Path) -> bool {
-        if let Err(e) = io::save(p, &self.wb, &self.eng, self.active) {
+        #[cfg(target_arch = "wasm32")]
+        let saved = io::encode(p, &self.wb, &self.eng, self.active).map(|b| super::web::save_file(p, &b));
+        #[cfg(not(target_arch = "wasm32"))]
+        let saved = io::save(p, &self.wb, &self.eng, self.active);
+        if let Err(e) = saved {
             self.error(e);
             return false;
         }
@@ -1225,11 +1239,11 @@ impl App {
         self.saved_rev = self.rev;
         self.remember(p);
         if let Some(r) = &mut self.recovery {
-            let _ = std::fs::remove_file(&r.file);
+            r.clear();
             r.rev = self.rev;
         }
-        let text_only = !matches!(ext.as_str(), "xlsx" | "hexa");
-        self.say(if text_only { "Saved. This file type keeps only the values of the current sheet." } else { "Saved." });
+        let text_only = !matches!(ext.as_str(), "xlsx" | "hexa" | io::EXT);
+        self.say(if text_only { "Saved. This file type keeps only the values of the current sheet." } else if cfg!(target_arch = "wasm32") { "Saved to your downloads." } else { "Saved." });
         true
     }
 
@@ -1238,7 +1252,14 @@ impl App {
             return;
         }
         let html = io::to_html(&self.wb, &self.eng, self.active, true);
+        #[cfg(target_arch = "wasm32")]
+        {
+            let _ = ctx;
+            super::web::print(&html);
+        }
+        #[cfg(not(target_arch = "wasm32"))]
         let p = std::env::temp_dir().join(format!("HexaGrid-print-{}.html", std::process::id()));
+        #[cfg(not(target_arch = "wasm32"))]
         match std::fs::write(&p, html) {
             Ok(()) => {
                 let path = p.display().to_string().replace('\\', "/").replace(' ', "%20");
@@ -1258,14 +1279,14 @@ impl App {
             && r.rev != rev
             && now - r.at > 30.0
             && let Ok(b) = io::to_json(&self.wb)
-            && io::write_atomic(&r.file, &b).is_ok()
+            && r.store(&b)
         {
             (r.rev, r.at) = (rev, now);
         }
     }
 
     pub fn recover(&mut self, doc: &Path) {
-        match std::fs::read(doc).map_err(|e| e.to_string()).and_then(|b| io::from_json(&b)) {
+        match Recovery::read(doc).and_then(|b| io::from_json(&b)) {
             Ok(wb) => {
                 self.load_book(wb, None, vec![]);
                 // Counts as unsaved until the user saves it.

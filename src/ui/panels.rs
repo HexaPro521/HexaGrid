@@ -7,7 +7,7 @@ use super::{editor, grid};
 use crate::model::*;
 use crate::ops::{self, Axis, PasteMode};
 use crate::{formula, numfmt};
-use eframe::egui::{self, Button, ComboBox, FontId, Id, Key, Rect, RichText, Sense, Stroke, StrokeKind, TextEdit, Ui, ViewportCommand, pos2, vec2};
+use eframe::egui::{self, Button, ComboBox, FontId, Id, Key, Rect, RichText, Sense, Stroke, StrokeKind, TextEdit, Ui, pos2, vec2};
 
 fn item(ui: &mut Ui, text: &str, keys: &str) -> bool {
     ui.add(Button::new(text).shortcut_text(theme::keys(keys))).clicked()
@@ -18,7 +18,10 @@ fn check(ui: &mut Ui, on: bool, text: &str) -> bool {
 }
 
 fn paste(ui: &Ui) {
-    ui.ctx().send_viewport_cmd(ViewportCommand::RequestPaste);
+    #[cfg(target_arch = "wasm32")]
+    super::web::paste(ui.ctx());
+    #[cfg(not(target_arch = "wasm32"))]
+    ui.ctx().send_viewport_cmd(egui::ViewportCommand::RequestPaste);
 }
 
 fn copy(app: &mut App, ui: &Ui, cut: bool) {
@@ -37,8 +40,10 @@ pub fn menu(app: &mut App, ui: &mut Ui) {
             if item(ui, "Open…", "Ctrl+O") {
                 app.guard(Next::Open(None));
             }
+            // A web page cannot open files again by itself, or close its tab.
+            let web = cfg!(target_arch = "wasm32");
             let recent = app.settings.recent.clone();
-            ui.add_enabled_ui(!recent.is_empty(), |ui| {
+            ui.add_enabled_ui(!recent.is_empty() && !web, |ui| {
                 ui.menu_button("Open recent", |ui| {
                     for p in &recent {
                         let n = p.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
@@ -64,8 +69,10 @@ pub fn menu(app: &mut App, ui: &mut Ui) {
                 let ctx = ui.ctx().clone();
                 app.print(&ctx);
             }
-            ui.separator();
-            if item(ui, "Exit", "Alt+F4") {
+            if !web {
+                ui.separator();
+            }
+            if !web && item(ui, "Exit", "Alt+F4") {
                 app.guard(Next::Quit);
             }
         });
@@ -132,6 +139,12 @@ pub fn menu(app: &mut App, ui: &mut Ui) {
                     app.settings.dark = v;
                     app.save_settings();
                 }
+            }
+            ui.separator();
+            let on = app.animated();
+            if check(ui, on, "Animations") {
+                app.settings.motion = Some(!on);
+                app.save_settings();
             }
         });
         ui.menu_button("Insert", |ui| {
@@ -714,6 +727,7 @@ pub fn tabs(app: &mut App, ui: &mut Ui) {
                 let list: Vec<_> = app.wb.sheets.iter().map(|s| (s.id, s.name.clone(), s.tab_color)).collect();
                 let mut rects = vec![];
                 let mut dropped = None;
+                let mut mark = None;
                 for (id, name, color) in list {
                     let on = id == app.active;
                     if app.rename.as_ref().is_some_and(|r| r.0 == id) {
@@ -740,8 +754,10 @@ pub fn tabs(app: &mut App, ui: &mut Ui) {
                         ui.painter().rect_filled(r, 4, if on { th.sheet } else { th.grid });
                     }
                     ui.painter().galley(r.center() - g.size() / 2.0, g, th.text);
-                    if on || color.is_some() {
-                        let c = color.map_or(th.accent, theme::rgb);
+                    let c = color.map_or(th.accent, theme::rgb);
+                    if on {
+                        mark = Some((r, c));
+                    } else if color.is_some() {
                         ui.painter().rect_filled(Rect::from_min_max(pos2(r.min.x + 6.0, r.max.y - 3.0), pos2(r.max.x - 6.0, r.max.y - 1.0)), 1, c);
                     }
                     resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::Tab, true, on, &name));
@@ -762,6 +778,13 @@ pub fn tabs(app: &mut App, ui: &mut Ui) {
                     }
                     resp.context_menu(|ui| tab_menu(app, ui, id, &name));
                     rects.push(r);
+                }
+                // The line under the open sheet slides to the next one.
+                if let Some((r, c)) = mark {
+                    let (o, t) = (ui.min_rect().min.x, if app.motion.on { 0.14 } else { 0.0 });
+                    let slide = |id, v| ui.ctx().animate_value_with_time(Id::unique(id), v, t);
+                    let (a, b) = (slide("tab_from", r.min.x - o + 6.0) + o, slide("tab_to", r.max.x - o - 6.0) + o);
+                    ui.painter().rect_filled(Rect::from_min_max(pos2(a, r.max.y - 3.0), pos2(b, r.max.y - 1.0)), 1, c);
                 }
                 if let Some((id, x)) = dropped {
                     let to = rects.iter().filter(|r| r.center().x < x).count();
@@ -826,8 +849,9 @@ pub fn status(app: &mut App, ui: &mut Ui) {
     let stats = app.stats.as_ref().and_then(|s| s.1);
     ui.horizontal_centered(|ui| {
         let small = |t: String| RichText::new(t).size(12.5);
+        let seen = app.toast.as_ref().map(|t| t.1).map_or(1.0, |end| app.motion.toast(app.now, end, super::app::TOAST_TIME));
         let left = match (&app.toast, &app.edit) {
-            (Some((t, _)), _) => small(t.clone()).color(th.text),
+            (Some((t, _)), _) => small(t.clone()).color(th.text.gamma_multiply(seen)),
             (_, Some(e)) => small(if app.can_point() { "Select cells or keep typing" } else if e.quick { "Enter" } else { "Edit" }.into()).color(th.muted),
             _ if app.painter.is_some() => small("Click a cell to apply the copied format. Esc cancels.".into()).color(th.text),
             _ if app.ants => small(theme::keys("Select where to paste, then press Enter or Ctrl+V.")).color(th.muted),

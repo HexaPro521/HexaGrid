@@ -47,6 +47,13 @@ jobs:
         run: |
           cargo build --release --locked
           mkdir out && cp target/release/hexagrid.exe out/HexaGrid-windows-x64.exe
+      - name: Test and package for 32-bit Windows
+        if: matrix.name == 'windows'
+        run: |
+          rustup target add i686-pc-windows-msvc
+          cargo test --locked --target i686-pc-windows-msvc
+          cargo build --release --locked --target i686-pc-windows-msvc
+          cp target/i686-pc-windows-msvc/release/hexagrid.exe out/HexaGrid-windows-x86.exe
       - name: Package for Linux
         if: matrix.name == 'linux'
         run: |
@@ -56,6 +63,24 @@ jobs:
           cp assets/icon.png HexaGrid/hexagrid.png
           cp assets/fonts/LICENSES.txt HexaGrid/FONT-LICENSES.txt
           tar czf out/HexaGrid-linux-x64.tar.gz HexaGrid
+      - name: Test and package for 32-bit Linux
+        if: matrix.name == 'linux'
+        run: |
+          sudo apt-get install -y lib32gcc-s1 libc6-i386 qemu-user-static libc6-armhf-cross libgcc-s1-armhf-cross
+          python3 -m pip install --user ziglang cargo-zigbuild
+          export PATH="$HOME/.local/bin:$PATH"
+          for t in i686-unknown-linux-gnu:x86: "armv7-unknown-linux-gnueabihf:armv7:qemu-arm-static -L /usr/arm-linux-gnueabihf"; do
+            IFS=: read -r target name runner <<< "$t"
+            rustup target add $target
+            cargo zigbuild --locked --target $target.2.31 --test calc --test files
+            for f in target/$target/debug/deps/{calc,files}-*; do
+              if [ -x "$f" ]; then $runner "$f"; fi
+            done
+            cargo zigbuild --release --locked --target $target.2.31 --bin hexagrid
+            mkdir -p "32/$name" && cp -r HexaGrid "32/$name/"
+            cp target/$target/release/hexagrid "32/$name/HexaGrid/"
+            tar czf out/HexaGrid-linux-$name.tar.gz -C "32/$name" HexaGrid
+          done
       - name: Start the Linux program on a virtual screen
         if: matrix.name == 'linux'
         run: |
@@ -133,7 +158,10 @@ jobs:
           printf '%s\n' \
             "| System | File |" "|---|---|" \
             "| Windows 64-bit | HexaGrid-windows-x64.exe |" \
+            "| Windows 32-bit | HexaGrid-windows-x86.exe |" \
             "| macOS 11+, Apple and Intel chips | HexaGrid-macos-universal.zip |" \
-            "| Linux 64-bit, glibc 2.35+ | HexaGrid-linux-x64.tar.gz |" "" \
+            "| Linux 64-bit, glibc 2.35+ | HexaGrid-linux-x64.tar.gz |" \
+            "| Linux 32-bit, x86 with SSE2, glibc 2.31+ | HexaGrid-linux-x86.tar.gz |" \
+            "| Linux 32-bit, ARMv7 (Raspberry Pi 2 and newer), glibc 2.31+ | HexaGrid-linux-armv7.tar.gz |" "" \
             "The programs are not signed. On Windows choose *More info*, then *Run anyway*. On macOS allow the app in *System Settings > Privacy & Security* after the first try." > notes.md
           gh release create "$TAG" out/* --title "HexaGrid $TAG" --notes-file notes.md

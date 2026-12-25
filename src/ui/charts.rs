@@ -24,6 +24,17 @@ pub struct Data {
     pub xs: Vec<Option<f64>>,
     pub series: Vec<(String, Vec<Option<f64>>)>,
     fmt: String,
+    /// Values on their way to new ones; empty when nothing moves.
+    pub drawn: Vec<Vec<Option<f64>>>,
+    /// How much of a new pie is there, from 0 to 1.
+    pub grown: f32,
+}
+
+impl Data {
+    /// Where the marks of a series are now.
+    fn shown(&self, k: usize) -> &[Option<f64>] {
+        self.drawn.get(k).unwrap_or(&self.series[k].1)
+    }
 }
 
 /// Builds chart series from a selected table: titles in the first row,
@@ -83,7 +94,7 @@ pub fn data(wb: &Workbook, eng: &Engine, c: &Chart) -> Data {
     let cats = (0..n).map(|i| first.get(i).map_or((i + 1).to_string(), |v| v.1.clone())).collect();
     let xs = (0..n).map(|i| if first.is_empty() { Some(i as f64 + 1.0) } else { num(&first.get(i)?.0) }).collect();
     let fmt = c.series.first().and_then(|s| Some(wb.sheet(s.vals.0)?.style(s.vals.1.start).fmt.clone()));
-    Data { cats, xs, series, fmt: fmt.unwrap_or("General".into()) }
+    Data { cats, xs, series, fmt: fmt.unwrap_or("General".into()), drawn: vec![], grown: 1.0 }
 }
 
 /// Round tick values that cover `lo..hi`.
@@ -207,7 +218,8 @@ pub fn draw(p: &Painter, rect: Rect, c: &Chart, d: &Data, dark: bool, zoom: f32,
         return tip;
     }
     let at = |v: f64| {
-        let t = ((v - lo) / (hi - lo)) as f32;
+        // Moving marks may come from outside the new axis.
+        let t = ((v - lo) / (hi - lo)).clamp(0.0, 1.0) as f32;
         if horizontal { plot.min.x + t * plot.width() } else { plot.max.y - t * plot.height() }
     };
     for (v, g) in vt.iter().zip(lab) {
@@ -237,9 +249,9 @@ pub fn draw(p: &Painter, rect: Rect, c: &Chart, d: &Data, dark: bool, zoom: f32,
         }
         let mut best = (14.0 * zoom, None);
         for (i, (name, v)) in d.series.iter().enumerate() {
-            for (x, y) in d.xs.iter().zip(v) {
-                let (Some(x), Some(y)) = (x, y) else { continue };
-                let q = pos2(px(*x), at(*y));
+            for ((x, y), now) in d.xs.iter().zip(v).zip(d.shown(i)) {
+                let (Some(x), Some(y), Some(now)) = (x, y, now) else { continue };
+                let q = pos2(px(*x), at(*now));
                 p.circle(q, 4.0 * zoom, hue(i, dark), Stroke::new(1.5, ink.surface));
                 if let Some(h) = inside
                     && h.distance(q) < best.0
@@ -289,8 +301,8 @@ pub fn draw(p: &Painter, rect: Rect, c: &Chart, d: &Data, dark: bool, zoom: f32,
     }
     let base = at(0f64.clamp(lo, hi));
     if line {
-        for (k, (_, v)) in d.series.iter().enumerate() {
-            let col = hue(k, dark);
+        for k in 0..d.series.len() {
+            let (v, col) = (d.shown(k), hue(k, dark));
             // Gaps in the data split the line.
             let pts: Vec<Option<Pos2>> = v.iter().enumerate().map(|(i, y)| y.map(|y| pos2(mid(i), at(y)))).collect();
             for run in pts.split(|q| q.is_none()) {
@@ -321,8 +333,8 @@ pub fn draw(p: &Painter, rect: Rect, c: &Chart, d: &Data, dark: bool, zoom: f32,
     let bar = ((span * 0.72) / groups as f32).min(48.0 * zoom);
     for i in 0..n {
         let (mut up, mut down) = (0.0, 0.0);
-        for (k, (_, v)) in d.series.iter().enumerate() {
-            let Some(v) = v.get(i).copied().flatten() else { continue };
+        for k in 0..d.series.len() {
+            let Some(v) = d.shown(k).get(i).copied().flatten() else { continue };
             let (from, to) = if !stacked {
                 (0f64.clamp(lo, hi), v)
             } else if v >= 0.0 {
@@ -362,13 +374,20 @@ fn full(v: f64, fmt: &str) -> String {
 
 #[allow(clippy::too_many_arguments)]
 fn draw_pie(p: &Painter, area: Rect, c: &Chart, d: &Data, dark: bool, zoom: f32, hover: Option<Pos2>, ink: &Ink, small: &FontId, tip: &mut Vec<(Option<Color32>, String)>) {
-    let mut parts: Vec<(String, f64)> = d.cats.iter().zip(&d.series[0].1).filter_map(|(c, v)| Some((c.clone(), v.filter(|v| *v > 0.0)?))).collect();
+    // Name, value, and the value on its way there.
+    let mut parts: Vec<(String, f64, f64)> = d
+        .cats
+        .iter()
+        .zip(d.series[0].1.iter().zip(d.shown(0)))
+        .filter_map(|(c, (v, now))| Some((c.clone(), v.filter(|v| *v > 0.0)?, now.unwrap_or(0.0).max(0.0))))
+        .collect();
     if parts.len() > 8 {
-        let rest: f64 = parts[7..].iter().map(|x| x.1).sum();
+        let rest = parts[7..].iter().fold((0.0, 0.0), |a, x| (a.0 + x.1, a.1 + x.2));
         parts.truncate(7);
-        parts.push(("Other".into(), rest));
+        parts.push(("Other".into(), rest.0, rest.1));
     }
     let total: f64 = parts.iter().map(|x| x.1).sum();
+    let moving: f64 = parts.iter().map(|x| x.2).sum();
     if total <= 0.0 {
         p.text(area.center(), Align2::CENTER_CENTER, "Needs positive numbers", small.clone(), ink.soft);
         return;
@@ -379,8 +398,9 @@ fn draw_pie(p: &Painter, area: Rect, c: &Chart, d: &Data, dark: bool, zoom: f32,
     let hole = if c.kind == ChartKind::Doughnut { r * 0.6 } else { 0.0 };
     let mut a = -TAU / 4.0;
     let mut y = area.center().y - parts.len() as f32 * 9.0 * zoom;
-    for (i, (name, v)) in parts.iter().enumerate() {
-        let sweep = (v / total) as f32 * TAU;
+    for (i, (name, v, now)) in parts.iter().enumerate() {
+        let part = if moving > 0.0 { now / moving } else { v / total };
+        let sweep = part as f32 * TAU * d.grown;
         let col = hue(i, dark);
         let steps = (sweep / 0.04).ceil().max(1.0) as usize;
         let dir = |t: f32| vec2(t.cos(), t.sin());

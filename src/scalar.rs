@@ -11,12 +11,17 @@ type R = Result<Value, ErrKind>;
 
 /// Uniform random number in [0, 1).
 pub fn random() -> f64 {
+    #[cfg(not(target_arch = "wasm32"))]
     use std::hash::{BuildHasher, Hasher};
-    thread_local!(static S: Cell<u64> = Cell::new(
-        std::collections::hash_map::RandomState::new().build_hasher().finish() | 1));
+    // Browsers' programs have no random source of their own.
+    #[cfg(target_arch = "wasm32")]
+    let seed = || (js_sys::Math::random() * 2f64.powi(53)) as u64;
+    #[cfg(not(target_arch = "wasm32"))]
+    let seed = || std::collections::hash_map::RandomState::new().build_hasher().finish();
+    thread_local!(static S: Cell<u64> = const { Cell::new(0) });
     S.with(|s| {
         // xorshift64*
-        let mut x = s.get();
+        let mut x = if s.get() == 0 { seed() | 1 } else { s.get() };
         x ^= x >> 12;
         x ^= x << 25;
         x ^= x >> 27;

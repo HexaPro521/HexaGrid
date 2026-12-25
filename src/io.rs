@@ -1,4 +1,4 @@
-//! Opening and saving: native `.hexa`, CSV/TSV and HTML export.
+//! Opening and saving: native `.hexagrid`, CSV/TSV and HTML export.
 
 use crate::cond;
 use crate::engine::Engine;
@@ -9,6 +9,9 @@ use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashMap};
 use std::path::Path;
 use std::sync::Arc;
+
+/// The app's own file type. Older versions called it `.hexa`.
+pub const EXT: &str = hexa_ui::GRID.ext;
 
 #[derive(Debug)]
 pub struct Loaded {
@@ -22,16 +25,20 @@ pub fn extension(p: &Path) -> String {
 }
 
 pub fn load(path: &Path) -> Result<Loaded, String> {
-    let bytes = std::fs::read(path).map_err(|e| format!("Cannot read the file: {e}"))?;
+    read(path, &std::fs::read(path).map_err(|e| format!("Cannot read the file: {e}"))?)
+}
+
+/// Reads the content of a file. The name decides the format.
+pub fn read(path: &Path, bytes: &[u8]) -> Result<Loaded, String> {
     let mut l = match extension(path).as_str() {
-        "xlsx" | "xlsm" | "xltx" | "xltm" => xlsx_read::read(&bytes)?,
-        "hexa" => Loaded { wb: from_json(&bytes)?, warnings: vec![] },
+        "xlsx" | "xlsm" | "xltx" | "xltm" => xlsx_read::read(bytes)?,
+        EXT | "hexa" => Loaded { wb: from_json(bytes)?, warnings: vec![] },
         "xls" | "xlsb" | "ods" => {
             return Err("This file format is not supported. Save the file as .xlsx or .csv first.".into());
         }
         ext => {
             let name = path.file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or_default();
-            Loaded { wb: from_csv(&decode(&bytes), ext == "tsv" || ext == "tab", &name), warnings: vec![] }
+            Loaded { wb: from_csv(&decode(bytes), ext == "tsv" || ext == "tab", &name), warnings: vec![] }
         }
     };
     if l.wb.sheets.is_empty() {
@@ -42,15 +49,19 @@ pub fn load(path: &Path) -> Result<Loaded, String> {
 
 /// Writes to a temporary file first, so a failure never damages the old file.
 pub fn save(path: &Path, wb: &Workbook, eng: &Engine, active: SheetId) -> Result<(), String> {
-    let bytes = match extension(path).as_str() {
+    write_atomic(path, &encode(path, wb, eng, active)?)
+}
+
+/// The content of a file. The name decides the format.
+pub fn encode(path: &Path, wb: &Workbook, eng: &Engine, active: SheetId) -> Result<Vec<u8>, String> {
+    Ok(match extension(path).as_str() {
         "xlsx" => xlsx_write::write(wb, eng, active)?,
-        "hexa" => to_json(wb)?,
+        EXT | "hexa" => to_json(wb)?,
         "csv" => to_csv(wb, eng, active, b',')?,
         "tsv" | "tab" | "txt" => to_csv(wb, eng, active, b'\t')?,
         "html" | "htm" => to_html(wb, eng, active, false).into_bytes(),
         e => return Err(format!("Cannot save files of type \".{e}\".")),
-    };
-    write_atomic(path, &bytes)
+    })
 }
 
 pub fn write_atomic(path: &Path, bytes: &[u8]) -> Result<(), String> {

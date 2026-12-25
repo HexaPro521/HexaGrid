@@ -1,0 +1,11 @@
+# The site is built on a computer with web/build.sh and uploaded with:
+#   netlify deploy --prod --no-build
+[build]
+publish = "dist/web"
+
+[[headers]]
+for = "/*"
+[headers.values]
+X-Content-Type-Options = "nosniff"
+X-Frame-Options = "SAMEORIGIN"
+Referrer-Policy = "no-referrer"

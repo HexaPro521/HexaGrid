@@ -259,7 +259,7 @@ fn csv_files() {
 #[test]
 fn damaged_files_give_errors() {
     let dir = tempdir("bad");
-    for (n, b) in [("a.xlsx", &b"not a zip"[..]), ("b.hexa", b"{"), ("c.xls", b"x")] {
+    for (n, b) in [("a.xlsx", &b"not a zip"[..]), ("b.hexa", b"{"), ("b.hexagrid", b"{"), ("c.xls", b"x")] {
         std::fs::write(dir.join(n), b).unwrap();
         assert!(io::load(&dir.join(n)).is_err(), "{n}");
     }
@@ -295,4 +295,18 @@ fn large_sheet_stays_fast() {
     assert_eq!(e.value(&wb, 1, at("D1")).plain(), "9999900020");
     println!("full {full:?}, one edit {one:?}");
     assert!(one < full / 2, "full {full:?}, one edit {one:?}");
+}
+
+/// 32-bit programs must refuse what would use up their memory.
+#[test]
+#[cfg(target_pointer_width = "32")]
+fn too_large_files_are_refused() {
+    use std::io::Write;
+    let mut z = zip::ZipWriter::new(std::io::Cursor::new(vec![]));
+    z.start_file("xl/worksheets/sheet1.xml", zip::write::SimpleFileOptions::default()).unwrap();
+    let blank = vec![b' '; 1 << 20];
+    (0..129).for_each(|_| z.write_all(&blank).unwrap());
+    let b = z.finish().unwrap().into_inner();
+    let e = hexagrid::io::read(std::path::Path::new("a.xlsx"), &b).unwrap_err();
+    assert!(e.contains("64-bit"), "{e}");
 }

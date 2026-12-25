@@ -10,11 +10,15 @@ use std::sync::Arc;
 
 type Zip<'a> = zip::ZipArchive<Cursor<&'a [u8]>>;
 
+/// Largest part of a file, unpacked. Opening one takes about eight times as much
+/// memory, and a 32-bit program (the web version too) can use 2 to 4 GB in all.
+const MAX_PART: u64 = if cfg!(target_pointer_width = "32") { 1 << 27 } else { 1 << 30 };
+
 fn part(z: &mut Zip, name: &str) -> Option<String> {
     let mut f = z.by_name(name.trim_start_matches('/')).ok()?;
     // Guards against archives that expand without limit.
     let mut b = vec![];
-    f.by_ref().take(1 << 30).read_to_end(&mut b).ok()?;
+    f.by_ref().take(MAX_PART).read_to_end(&mut b).ok()?;
     Some(crate::io::decode(&b))
 }
 
@@ -324,6 +328,16 @@ fn range(s: &str) -> Option<Range> {
 pub fn read(bytes: &[u8]) -> Result<Loaded, String> {
     let mut z = zip::ZipArchive::new(Cursor::new(bytes))
         .map_err(|_| "This is not a valid .xlsx file. It may be damaged or protected by a password.".to_string())?;
+    for i in 0..z.len() {
+        if z.by_index_raw(i).is_ok_and(|f| f.name().is_ok_and(|n| n.ends_with(".xml")) && f.size() > MAX_PART) {
+            return Err(if cfg!(target_pointer_width = "32") {
+                "This file is too large for the 32-bit and web versions of HexaGrid. Open it with the 64-bit version."
+            } else {
+                "This file is too large."
+            }
+            .into());
+        }
+    }
     let mut warn: BTreeSet<&'static str> = BTreeSet::new();
     let root = rels(&mut z, "");
     let main = root

@@ -7,7 +7,7 @@ use crate::ops::Axis;
 use eframe::egui::{self, Event, Key};
 
 pub fn run(app: &mut App, ctx: &egui::Context) {
-    let mac = cfg!(target_os = "macos");
+    let mac = super::theme::on_mac();
     let mut events = ctx.input(|i| i.events.clone());
     // Option+= also types a character on a Mac.
     if mac && events.iter().any(|e| matches!(e, Event::Key { key: Key::Equals, pressed: true, modifiers: m, .. } if m.alt)) {
@@ -137,7 +137,7 @@ fn key_press(app: &mut App, ctx: &egui::Context, key: Key, ctrl: bool, shift: bo
         (Key::S, true, _) if shift => {
             app.save_as();
         }
-        (Key::F12, false, _) => {
+        (Key::F12, false, _) if !cfg!(target_arch = "wasm32") => {
             app.save_as();
         }
         (Key::S, true, _) => {

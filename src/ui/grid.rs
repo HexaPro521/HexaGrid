@@ -186,7 +186,7 @@ pub fn refresh(app: &mut App) {
 }
 
 fn text_job(t: &str, st: &Style, bold: bool, z: f32, color: Color32, wrap: f32) -> egui::text::LayoutJob {
-    let font = FontId::new(st.size as f32 / 10.0 * 4.0 / 3.0 * z, theme::family(st.bold || bold, st.italic));
+    let font = FontId::new(st.size as f32 / 10.0 * 4.0 / 3.0 * z, theme::cell_family(st.bold || bold, st.italic));
     let line = |on| if on { Stroke::new((1.0 * z).max(1.0), color) } else { Stroke::NONE };
     let fmt = egui::TextFormat { font_id: font, color, underline: line(st.underline), strikethrough: line(st.strike), ..Default::default() };
     let mut j = egui::text::LayoutJob::single_section(t.to_string(), fmt);
@@ -295,6 +295,7 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
         app.reveal = false;
         let p = app.edit.as_ref().filter(|e| e.sheet == app.active && e.point.is_none()).map_or(app.sel().head, |e| e.pos);
         let v = app.view();
+        let before = v.scroll;
         let fit = |ax: &Axis2, i: u32, n: u32, view: f64, s: &mut f64| {
             if i < n {
                 return;
@@ -308,15 +309,32 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
         };
         fit(&g.cols, p.col, freeze.1, ((body.max.x - split.x) / z) as f64, &mut v.scroll.0);
         fit(&g.rows, p.row, freeze.0, ((body.max.y - split.y) / z) as f64, &mut v.scroll.1);
-        g.scroll = v.scroll;
+        let after = v.scroll;
+        let view = (((body.max.x - split.x) / z) as f64, ((body.max.y - split.y) / z) as f64);
+        if after != before {
+            app.motion.scrolled(before, after, view);
+        }
     }
+    if matches!(app.drag, Drag::ScrollV(_) | Drag::ScrollH(_)) {
+        app.motion.scroll = (0.0, 0.0);
+    }
+    // Input goes to what is on the screen, also while it moves.
+    g.scroll = lagging(app);
 
     let hit = ctx.input(|i| i.pointer.latest_pos()).filter(|_| resp.contains_pointer()).map_or(Hit::None, |p| hit_test(app, &g, p));
     mouse(app, &ctx, &g, &resp, &hit);
     refresh(app);
     g.rows = app.cache.rows.clone();
     g.cols = app.cache.cols.clone();
-    g.scroll = app.view().scroll;
+    g.scroll = lagging(app);
+    let sel = app.ranges()[0];
+    app.motion.select(app.active, sel, |r| {
+        let (a, b) = (r.start, r.end);
+        [g.cols.pos(a.col), g.rows.pos(a.row), g.cols.pos(b.col) + g.cols.size(b.col), g.rows.pos(b.row) + g.rows.size(b.row)]
+    });
+    if app.ants && app.motion.on {
+        ctx.request_repaint_after_secs(0.05);
+    }
 
     paint(app, ui, &g, &th);
     app.cursor_rect = g.rect(Range::cell(app.cursor()));
@@ -332,7 +350,7 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
         let st = app.sheet().style(e.pos).clone();
         let cell = app.sheet().merge_at(e.pos).unwrap_or(Range::cell(e.pos));
         let r = g.rect(cell);
-        let font = FontId::new(st.size as f32 / 10.0 * 4.0 / 3.0 * z, theme::family(st.bold, st.italic));
+        let font = FontId::new(st.size as f32 / 10.0 * 4.0 / 3.0 * z, theme::cell_family(st.bold, st.italic));
         let line = ui.fonts_mut(|f| f.layout_no_wrap(e.text.clone(), font.clone(), th.text)).size();
         let room = (body.max.x - r.min.x - 6.0).max(60.0);
         let wrap = st.wrap || line.x + 14.0 > room;
@@ -378,6 +396,11 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
         }
     }
     resp.context_menu(|ui| panels::cell_menu(app, ui));
+}
+
+fn lagging(app: &mut App) -> (f64, f64) {
+    let (s, l) = (app.view().scroll, app.motion.scroll);
+    ((s.0 + l.0).max(0.0), (s.1 + l.1).max(0.0))
 }
 
 fn hit_test(app: &App, g: &Geo, p: Pos2) -> Hit {
@@ -1016,7 +1039,12 @@ fn paint_quad(app: &App, p: &Painter, g: &Geo, th: &Theme, rows: &[(u32, f32, f3
     let tint = th.accent.gamma_multiply(if th.dark { 0.16 } else { 0.10 });
     let limit = clip.expand(4.0);
     for r in &multi {
-        let q = g.rect(*r).intersect(limit);
+        let mut q = g.rect(*r);
+        if multi.len() == 1 {
+            let [a, b, c, d] = app.motion.outline.map(|v| v as f32 * z);
+            q = Rect::from_min_max(q.min + vec2(a, b), q.max + vec2(c, d));
+        }
+        let q = q.intersect(limit);
         if !q.is_positive() || app.chart.is_some() {
             continue;
         }
@@ -1053,7 +1081,8 @@ fn paint_quad(app: &App, p: &Painter, g: &Geo, th: &Theme, rows: &[(u32, f32, f3
         let q = g.rect(c.range).intersect(limit).shrink(1.0);
         if q.is_positive() {
             let pts = [q.left_top(), q.right_top(), q.right_bottom(), q.left_bottom(), q.left_top()];
-            p.extend(Shape::dashed_line(&pts, Stroke::new(2.0, th.text), 5.0, 4.0));
+            let at = if app.motion.on { (app.now * 18.0 % 9.0) as f32 } else { 0.0 };
+            p.extend(Shape::dashed_line_with_offset(&pts, Stroke::new(2.0, th.text), &[5.0], &[4.0], at));
         }
     }
     if let Drag::Fill(_, to) = app.drag {
@@ -1088,6 +1117,7 @@ fn paint_charts(app: &mut App, ui: &egui::Ui, g: &Geo, th: &Theme, pointer: Opti
     let area = Rect::from_min_max(g.split, g.body.max);
     let p = ui.painter_at(area);
     let mut tip = vec![];
+    let mut motion = std::mem::take(&mut app.motion);
     for c in &app.sheet().charts {
         let mut c = c.clone();
         match app.drag {
@@ -1099,7 +1129,8 @@ fn paint_charts(app: &mut App, ui: &egui::Ui, g: &Geo, th: &Theme, pointer: Opti
         if !r.intersects(area) {
             continue;
         }
-        let d = charts::data(&app.wb, &app.eng, &c);
+        let mut d = charts::data(&app.wb, &app.eng, &c);
+        motion.chart((app.active, c.id), &mut d, app.now);
         let over = pointer.filter(|_| *hit == Hit::Chart(c.id) && app.drag == Drag::None);
         let t = charts::draw(&p, r, &c, &d, th.dark, g.z as f32, over);
         if !t.is_empty() {
@@ -1110,6 +1141,7 @@ fn paint_charts(app: &mut App, ui: &egui::Ui, g: &Geo, th: &Theme, pointer: Opti
             p.rect(Rect::from_center_size(r.max, vec2(9.0, 9.0)), 2, th.accent, Stroke::new(1.0, th.sheet), StrokeKind::Outside);
         }
     }
+    app.motion = motion;
     if let (Some(at), false) = (pointer, tip.is_empty()) {
         egui::Area::new(Id::unique("chart_tip"))
             .order(egui::Order::Tooltip)

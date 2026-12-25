@@ -4,10 +4,16 @@ pub mod app;
 pub mod charts;
 pub mod dialogs;
 pub mod editor;
+pub mod gpu;
 pub mod grid;
 pub mod keys;
+pub mod motion;
 pub mod panels;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod recovery;
 pub mod theme;
+#[cfg(target_arch = "wasm32")]
+pub mod web;
 
 use app::{App, Next};
 use eframe::egui::{self, Frame, Id, Margin, Panel, ViewportCommand};
@@ -21,6 +27,7 @@ pub struct Gui {
 impl Gui {
     pub fn new(ctx: &egui::Context, app: App) -> Gui {
         theme::setup(ctx);
+        hexa_ui::motion(ctx, app.animated());
         // The sheet has its own zoom, so the window does not scale with it.
         ctx.options_mut(|o| o.zoom_with_keyboard = false);
         Gui { app, title: String::new(), dark: None }
@@ -30,6 +37,12 @@ impl Gui {
         let ctx = ui.ctx().clone();
         let app = &mut self.app;
         app.now = ctx.input(|i| i.time);
+        let on = app.animated();
+        // Menus, tooltips and hover effects follow the same switch.
+        if (ctx.global_style().animation_time > 0.0) != on {
+            hexa_ui::motion(&ctx, on);
+        }
+        app.motion.begin(on, ctx.input(|i| i.stable_dt) as f64, app.active);
         if self.dark != Some(app.settings.dark) {
             self.dark = Some(app.settings.dark);
             ctx.set_theme(match app.settings.dark {
@@ -46,7 +59,11 @@ impl Gui {
                 app.quit = true;
             }
         }
+        #[cfg(target_arch = "wasm32")]
+        web::update(app, &ctx);
+        #[cfg(not(target_arch = "wasm32"))]
         let files = ctx.input(|i| i.raw.dropped_files.clone());
+        #[cfg(not(target_arch = "wasm32"))]
         if let Some(f) = files.first() {
             app.guard(Next::Open(Some(f.path().to_path_buf())));
         }
@@ -54,7 +71,8 @@ impl Gui {
             if app.now > *end {
                 app.toast = None;
             } else {
-                ctx.request_repaint_after_secs((*end - app.now) as f32 + 0.05);
+                let left = (*end - app.now) as f32;
+                ctx.request_repaint_after_secs(if left > 0.25 && app.motion.on { left - 0.25 } else { left + 0.05 });
             }
         }
         app.autosave();
@@ -76,6 +94,7 @@ impl Gui {
         }
 
         let bar = |x: i8, y: i8| Frame::new().inner_margin(Margin::symmetric(x, y)).fill(theme::get(&ctx).chrome);
+        hexa_ui::strip(ui, &hexa_ui::GRID);
         Panel::top("menu").frame(bar(6, 2)).show(ui, |ui| panels::menu(app, ui));
         Panel::top("tools").frame(bar(6, 3)).show(ui, |ui| panels::toolbar(app, ui));
         let h = panels::formula_height(app, ui);
@@ -84,6 +103,10 @@ impl Gui {
         Panel::bottom("tabs").frame(bar(4, 0)).exact_size(32.0).show(ui, |ui| panels::tabs(app, ui));
         egui::CentralPanel::no_frame().show(ui, |ui| grid::show(app, ui));
         dialogs::show(app, &ctx);
+        #[cfg(target_arch = "wasm32")]
+        if std::mem::take(&mut app.pick) {
+            web::pick(&ctx);
+        }
 
         // An open entry gets the keyboard back when nothing else has it.
         if let Some(e) = &mut app.edit
@@ -97,8 +120,13 @@ impl Gui {
         }
         let t = app.title();
         if t != self.title {
+            #[cfg(target_arch = "wasm32")]
+            web::state(&t, app.dirty());
             ctx.send_viewport_cmd(ViewportCommand::Title(t.clone()));
             self.title = t;
+        }
+        if app.motion.busy {
+            ctx.request_repaint();
         }
         if app.quit {
             ctx.send_viewport_cmd(ViewportCommand::Close);

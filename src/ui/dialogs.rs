@@ -18,6 +18,12 @@ pub enum Dialog {
     Message(String),
     Recover(Vec<PathBuf>),
     Unsaved(Next),
+    /// The web version asks for the name and type itself.
+    Download {
+        name: String,
+        ext: &'static str,
+        then: Option<Next>,
+    },
     Lossy {
         items: Vec<String>,
         saving: bool,
@@ -234,12 +240,11 @@ fn title(ui: &mut Ui, t: &str) {
 }
 
 fn primary(ui: &mut Ui, t: &str) -> egui::Response {
-    let th = theme::get(ui.ctx());
-    ui.horizontal(|ui| ui.add(Button::new(RichText::new(t).color(th.sheet)).fill(th.accent).min_size(vec2(84.0, 28.0)))).inner
+    hexa_ui::primary(ui, &hexa_ui::GRID, t)
 }
 
 fn plain(ui: &mut Ui, t: &str) -> bool {
-    ui.horizontal(|ui| ui.add(Button::new(t).min_size(vec2(84.0, 28.0))).clicked()).inner
+    ui.add(Button::new(t).min_size(vec2(84.0, 28.0))).clicked()
 }
 
 fn enter(ui: &Ui) -> bool {
@@ -336,7 +341,10 @@ impl CondForm {
 pub fn show(app: &mut App, ctx: &egui::Context) {
     let mut d = std::mem::take(&mut app.dialog);
     let after = match &mut d {
-        Dialog::None => return,
+        Dialog::None => {
+            app.motion.dialog(None, app.now);
+            return;
+        }
         Dialog::Find { .. } => find(app, ctx, &mut d),
         _ => modal(app, ctx, &mut d),
     };
@@ -348,14 +356,21 @@ pub fn show(app: &mut App, ctx: &egui::Context) {
 
 fn modal(app: &mut App, ctx: &egui::Context, d: &mut Dialog) -> After {
     let id = Id::unique("dialog");
-    let mut m = Modal::new(id);
+    let kind = match d {
+        Dialog::Filter { .. } => 1,
+        Dialog::List { .. } => 2,
+        Dialog::Message(_) => 3,
+        _ => 4,
+    };
+    let away = 1.0 - app.motion.dialog(Some(kind), app.now);
+    let mut m = Modal::new(id).area(Modal::default_area(id).anchor(egui::Align2::CENTER_CENTER, vec2(0.0, 14.0 * away)));
     let anchor = match d {
         Dialog::Filter { at, .. } => Some(*at),
         Dialog::List { .. } => Some(app.cursor_rect.left_bottom()),
         _ => None,
     };
     if let Some(at) = anchor {
-        let area = egui::Area::new(id.with("at")).kind(egui::UiKind::Modal).order(egui::Order::Foreground).fixed_pos(at).constrain(true);
+        let area = egui::Area::new(id.with("at")).kind(egui::UiKind::Modal).order(egui::Order::Foreground).fixed_pos(at - vec2(0.0, 6.0 * away)).constrain(true);
         m = m.area(area).backdrop_color(egui::Color32::TRANSPARENT);
     }
     m = m.frame(egui::Frame::popup(&ctx.global_style()).inner_margin(if anchor.is_some() { 8 } else { 16 }));
@@ -384,9 +399,7 @@ fn content(app: &mut App, ui: &mut Ui, d: &mut Dialog) -> After {
             let mut pick = None;
             for (i, f) in files.iter().enumerate() {
                 ui.horizontal(|ui| {
-                    let t = std::fs::metadata(f).and_then(|m| m.modified()).ok();
-                    let t = t.map_or("Unknown time".into(), |t| chrono::DateTime::<chrono::Local>::from(t).format("%Y-%m-%d %H:%M").to_string());
-                    ui.label(format!("Saved {t}"));
+                    ui.label(format!("Saved {}", Recovery::time(f).unwrap_or("at an unknown time".into())));
                     if ui.button("Recover").clicked() {
                         pick = Some((i, true));
                     }
@@ -422,6 +435,8 @@ fn content(app: &mut App, ui: &mut Ui, d: &mut Dialog) -> After {
                     done = true;
                     if app.save() {
                         app.proceed(next.clone());
+                    } else if let Dialog::Download { then, .. } = &mut app.dialog {
+                        *then = Some(next.clone());
                     }
                 }
                 if plain(ui, "Don't save") {
@@ -431,6 +446,41 @@ fn content(app: &mut App, ui: &mut Ui, d: &mut Dialog) -> After {
                 if plain(ui, "Cancel") {
                     done = true;
                 }
+            });
+            if done {
+                return Close;
+            }
+        }
+        Dialog::Download { name, ext, then } => {
+            title(ui, "Save to your downloads");
+            ui.horizontal(|ui| {
+                ui.label("Name");
+                ui.add(TextEdit::singleline(name).desired_width(260.0)).named("File name");
+            });
+            ui.add_space(4.0);
+            for (e, label) in [
+                (crate::io::EXT, "HexaGrid workbook (.hexagrid)"),
+                ("xlsx", "Excel workbook (.xlsx)"),
+                                ("csv", "CSV, current sheet (.csv)"),
+                ("tsv", "Tab-separated text, current sheet (.tsv)"),
+                ("html", "Web page, current sheet (.html)"),
+            ] {
+                ui.radio_value(ext, e, label);
+            }
+            ui.add_space(8.0);
+            let mut done = false;
+            ui.horizontal(|ui| {
+                if primary(ui, "Save").clicked() || enter(ui) {
+                    done = true;
+                    let n = name.trim();
+                    let p = PathBuf::from(format!("{}.{ext}", if n.is_empty() { "Untitled" } else { n }));
+                    if app.save_to(&p)
+                        && let Some(next) = then.take()
+                    {
+                        app.proceed(next);
+                    }
+                }
+                done |= plain(ui, "Cancel");
             });
             if done {
                 return Close;
@@ -497,7 +547,8 @@ fn content(app: &mut App, ui: &mut Ui, d: &mut Dialog) -> After {
                 }
             });
             ui.add_space(6.0);
-            ui.label(RichText::new(concat!("HexaGrid ", env!("CARGO_PKG_VERSION"))).color(th.muted));
+            let gpu = if app.graphics.is_empty() { String::new() } else { format!("  ·  {}", app.graphics) };
+            ui.label(RichText::new(format!("HexaGrid {}{gpu}", env!("CARGO_PKG_VERSION"))).color(th.muted));
             if primary(ui, "Close").clicked() || enter(ui) {
                 return Close;
             }
