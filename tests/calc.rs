@@ -242,6 +242,36 @@ fn number_formats() {
 }
 
 #[test]
+fn summary_tables() {
+    let (mut wb, mut e) = book(&[
+        ("A1", "City"), ("B1", "Year"), ("C1", "Sales"),
+        ("A2", "Rome"), ("B2", "2025"), ("C2", "10"),
+        ("A3", "oslo"), ("B3", "2024"), ("C3", "4"),
+        ("A4", "ROME"), ("B4", "2024"), ("C4", "=C2*2"),
+        ("B5", "2024"), ("C5", "1"),
+        ("A6", "Oslo"), ("B6", "2024"), ("C6", "n/a"),
+    ]);
+    let range = Range::new(at("A1"), at("C6"));
+    let id = wb.sheets[0].id;
+    let mut make = |how, across| {
+        let o = ops::Summary { range, header: true, by: 0, across, value: 2, how };
+        let old = wb.clone();
+        let new = ops::summarize(&mut wb, &e, id, &o).unwrap();
+        e.sync(&old, &wb);
+        let s = wb.sheet(new).unwrap();
+        (0..5).map(|r| (0..4).map(|c| ops::shown(&wb, &e, s, Pos::new(r, c))).collect::<Vec<_>>().join("|")).collect::<Vec<_>>()
+    };
+    use ops::Total::*;
+    assert_eq!(make(Sum, Some(1)), ["City|2024|2025|Total", "oslo|4||4", "Rome|20|10|30", "(empty)|1||1", "Total|25|10|35"]);
+    assert_eq!(make(Count, None), ["City|Count of Sales||", "oslo|2||", "Rome|2||", "(empty)|1||", "Total|5||"]);
+    // The average of everything, not of the averages.
+    assert_eq!(make(Average, None), ["City|Average of Sales||", "oslo|4||", "Rome|15||", "(empty)|1||", "Total|8.75||"]);
+    assert_eq!(make(Largest, None)[2], "Rome|20||");
+    let o = ops::Summary { range: Range::new(at("A1"), at("C1")), header: true, by: 0, across: None, value: 2, how: Sum };
+    assert!(ops::summarize(&mut wb, &e, id, &o).is_err());
+}
+
+#[test]
 fn typed_input() {
     let p = |s: &str| {
         let (v, f) = numfmt::parse_input(s);

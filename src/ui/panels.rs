@@ -196,6 +196,9 @@ pub fn menu(app: &mut App, ui: &mut Ui) {
             if ui.add(Button::new("Filter").selected(on).shortcut_text(theme::keys("Ctrl+Shift+L"))).clicked() {
                 app.toggle_filter();
             }
+            if ui.button("Summary table…").clicked() {
+                dialogs::open_summary(app);
+            }
             if ui.button("Data validation…").clicked() {
                 dialogs::open_valid(app);
             }

@@ -29,6 +29,7 @@ pub enum Dialog {
         saving: bool,
     },
     Help,
+    Summary(ops::Summary),
     Functions {
         query: String,
     },
@@ -158,6 +159,20 @@ pub fn open_sort(app: &mut App) {
     }
     let c = app.cursor().col.clamp(range.start.col, range.end.col);
     app.dialog = Dialog::Sort { range, header, keys: vec![(c, false)] };
+}
+
+pub fn open_summary(app: &mut App) {
+    let (range, header) = app.table();
+    if range.rows() < 2 || range.cols() < 2 {
+        return app.say("Select a table with titles and at least two columns first.");
+    }
+    // Usually the first column names things and the last number counts them.
+    let row = range.start.row + header as u32;
+    let number = |c: &u32| matches!(app.eng.value(&app.wb, app.active, Pos::new(row, *c)), Value::Num(_));
+    let value = (range.start.col..=range.end.col).rev().find(number);
+    let how = if value.is_some() { ops::Total::Sum } else { ops::Total::Count };
+    let value = value.unwrap_or(range.end.col);
+    app.dialog = Dialog::Summary(ops::Summary { range, header, by: range.start.col, across: None, value, how });
 }
 
 pub fn open_chart(app: &mut App, id: u64) {
@@ -754,6 +769,59 @@ fn content(app: &mut App, ui: &mut Ui, d: &mut Dialog) -> After {
             match buttons(ui, "Sort", true) {
                 Some(true) => {
                     app.sort_by(*range, *header, keys);
+                    return Close;
+                }
+                Some(false) => return Close,
+                None => {}
+            }
+        }
+        Dialog::Summary(o) => {
+            title(ui, &format!("Summary of {}", o.range.name()));
+            ui.checkbox(&mut o.header, "The first row has titles");
+            let names: Vec<(u32, String)> = (o.range.start.col..=o.range.end.col)
+                .map(|c| {
+                    let t = ops::shown(&app.wb, &app.eng, app.sheet(), Pos::new(o.range.start.row, c));
+                    (c, if o.header && !t.is_empty() { t } else { format!("Column {}", col_name(c)) })
+                })
+                .collect();
+            let name = |c: u32| names.iter().find(|n| n.0 == c).map(|n| n.1.clone()).unwrap_or_default();
+            egui::Grid::new("summary").num_columns(2).spacing([12.0, 8.0]).show(ui, |ui| {
+                ui.label("A row for each");
+                ComboBox::from_id_salt("by").selected_text(name(o.by)).width(200.0).show_ui(ui, |ui| {
+                    for (c, n) in &names {
+                        ui.selectable_value(&mut o.by, *c, n);
+                    }
+                }).response.named("Rows");
+                ui.end_row();
+                ui.label("A column for each");
+                ComboBox::from_id_salt("across").selected_text(o.across.map_or("(none)".into(), name)).width(200.0).show_ui(ui, |ui| {
+                    ui.selectable_value(&mut o.across, None, "(none)");
+                    for (c, n) in &names {
+                        ui.selectable_value(&mut o.across, Some(*c), n);
+                    }
+                }).response.named("Columns");
+                ui.end_row();
+                ui.label("Show the");
+                ui.horizontal(|ui| {
+                    let how = ops::Total::ALL.iter().find(|t| t.0 == o.how).map_or("", |t| t.1);
+                    ComboBox::from_id_salt("how").selected_text(how).width(90.0).show_ui(ui, |ui| {
+                        for (t, n) in ops::Total::ALL {
+                            ui.selectable_value(&mut o.how, t, n);
+                        }
+                    }).response.named("Calculation");
+                    ui.label("of");
+                    ComboBox::from_id_salt("value").selected_text(name(o.value)).width(130.0).show_ui(ui, |ui| {
+                        for (c, n) in &names {
+                            ui.selectable_value(&mut o.value, *c, n);
+                        }
+                    }).response.named("Values");
+                });
+                ui.end_row();
+            });
+            ui.label(RichText::new("It goes on a new sheet. Make a new one after changing the table.").color(th.muted));
+            match buttons(ui, "Create", true) {
+                Some(true) => {
+                    app.summarize(o);
                     return Close;
                 }
                 Some(false) => return Close,

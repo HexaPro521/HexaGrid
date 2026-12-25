@@ -501,15 +501,34 @@ fn saved_showcase() {
 }
 
 #[test]
+fn summary_from_the_dialog() {
+    let mut h = start(true);
+    app(&mut h).paste_text("City\tYear\tSales\nRome\t2024\t5\nOslo\t2024\t7\nRome\t2025\t6\n");
+    h.run_steps(2);
+    go(&mut h, "A2");
+    dialogs::open_summary(app(&mut h));
+    h.run_steps(3);
+    h.get_by_label("Create").click();
+    h.run_steps(3);
+    assert_eq!(app(&mut h).sheet().name, "Summary");
+    assert_eq!((text(&mut h, "A3"), text(&mut h, "B3"), text(&mut h, "B4")), ("Rome".into(), "11".into(), "18".into()));
+    shot(&mut h, "summary");
+    key(&mut h, CTRL, Key::Z);
+    h.run_steps(2);
+    assert_eq!(app(&mut h).wb.sheets.len(), 1);
+}
+
+#[test]
 fn every_dialog_opens() {
     let mut h = start(false);
     showcase(&mut h);
     go(&mut h, "B3");
     type Open = fn(&mut App);
-    let list: [(&str, Open); 10] = [
+    let list: [(&str, Open); 11] = [
         ("functions", dialogs::open_functions),
         ("format", dialogs::open_format),
         ("sort", dialogs::open_sort),
+        ("summary", dialogs::open_summary),
         ("chart", |a| dialogs::open_chart(a, 1)),
         ("cond", dialogs::open_cond),
         ("valid", dialogs::open_valid),

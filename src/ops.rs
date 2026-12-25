@@ -60,6 +60,142 @@ pub fn enter(sheet: &mut Sheet, p: Pos, text: &str) -> Result<(), String> {
     Ok(())
 }
 
+/// How a summary puts the numbers of a group together.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Total {
+    Sum,
+    Count,
+    Average,
+    Smallest,
+    Largest,
+}
+impl Total {
+    pub const ALL: [(Total, &'static str); 5] = [
+        (Total::Sum, "Sum"),
+        (Total::Count, "Count"),
+        (Total::Average, "Average"),
+        (Total::Smallest, "Smallest"),
+        (Total::Largest, "Largest"),
+    ];
+    /// Counting takes everything that is filled in, the others take numbers.
+    fn of(self, v: &[Value]) -> Value {
+        if self == Total::Count {
+            return Value::Num(v.iter().filter(|v| !v.is_empty()).count() as f64);
+        }
+        if let Some(e) = v.iter().find(|v| matches!(v, Value::Err(_))) {
+            return e.clone();
+        }
+        let n: Vec<f64> = v.iter().filter_map(|v| if let Value::Num(n) = v { Some(*n) } else { None }).collect();
+        if n.is_empty() {
+            return Value::Empty;
+        }
+        Value::Num(match self {
+            Total::Sum | Total::Count => n.iter().sum(),
+            Total::Average => n.iter().sum::<f64>() / n.len() as f64,
+            Total::Smallest => n.iter().copied().fold(f64::INFINITY, f64::min),
+            Total::Largest => n.iter().copied().fold(f64::NEG_INFINITY, f64::max),
+        })
+    }
+}
+
+/// What a summary table shows: a row for everything in `by`, and a column for everything in `across`.
+#[derive(Clone, PartialEq, Debug)]
+pub struct Summary {
+    pub range: Range,
+    pub header: bool,
+    pub by: u32,
+    pub across: Option<u32>,
+    pub value: u32,
+    pub how: Total,
+}
+
+/// Puts a summary of a table on a new sheet after it.
+pub fn summarize(wb: &mut Workbook, eng: &Engine, id: SheetId, o: &Summary) -> Result<SheetId, String> {
+    let s = wb.sheet(id).ok_or("The sheet no longer exists.")?;
+    let r = s.clip(o.range).ok_or("There is nothing in these cells.")?;
+    let first = r.start.row + o.header as u32;
+    if first > r.end.row {
+        return Err("There are no rows to summarize.".into());
+    }
+    let at = |row, col| eng.value_in(wb, s, Pos::new(row, col));
+    let name = |col: u32| {
+        let t = if o.header { shown(wb, eng, s, Pos::new(r.start.row, col)) } else { String::new() };
+        if t.is_empty() { format!("Column {}", col_name(col)) } else { t }
+    };
+    // Upper and lower case count as the same, as everywhere in the app. The first spelling is shown.
+    type Group = (bool, String);
+    let key = |v: &Value| -> Group { (matches!(v, Value::Text(_)), v.plain().to_lowercase()) };
+    let groups = |col: u32| {
+        let mut seen = std::collections::HashSet::new();
+        let mut all: Vec<(Group, Value)> =
+            (first..=r.end.row).map(|row| at(row, col)).map(|v| (key(&v), v)).filter(|(k, _)| seen.insert(k.clone())).collect();
+        all.sort_by(|a, b| sort_order(&a.1, &b.1, false));
+        all
+    };
+    let rows = groups(o.by);
+    let cols = o.across.map(groups).unwrap_or_default();
+    if cols.len() > 1000 {
+        return Err(format!("{} has more than 1,000 different entries, too many for columns.", name(o.across.unwrap_or(0))));
+    }
+    let mut cells: std::collections::HashMap<(Option<Group>, Option<Group>), Vec<Value>> = Default::default();
+    for row in first..=r.end.row {
+        let v = at(row, o.value);
+        let (a, b) = (key(&at(row, o.by)), o.across.map(|c| key(&at(row, c))));
+        // Also for the totals, which for an average is not the sum of the parts.
+        for k in [(Some(a.clone()), b.clone()), (None, b.clone())] {
+            cells.entry(k).or_default().push(v.clone());
+        }
+        if b.is_some() {
+            for k in [(Some(a), None), (None, None)] {
+                cells.entry(k).or_default().push(v.clone());
+            }
+        }
+    }
+    let style = |col: u32| s.style(Pos::new(first, col)).fmt.clone();
+    let fmt = |f: String, bold| Arc::new(Style { fmt: f, bold, ..Style::default() });
+    let number = if o.how == Total::Count { "General".into() } else { style(o.value) };
+    let label = |v: &Value| if v.is_empty() { Value::text("(empty)") } else { v.clone() };
+    let how = Total::ALL.iter().find(|t| t.0 == o.how).map_or("", |t| t.1);
+    let title = format!("{how} of {}", name(o.value));
+
+    let mut out: Vec<(Pos, Value, Arc<Style>)> = vec![(Pos::new(0, 0), Value::text(name(o.by)), fmt("General".into(), true))];
+    let mut heads: Vec<(Option<Group>, Value)> = cols.into_iter().map(|(k, v)| (Some(k), label(&v))).collect();
+    heads.push((None, Value::text(if o.across.is_some() { "Total" } else { &title })));
+    for (c, (_, v)) in heads.iter().enumerate() {
+        let f = o.across.filter(|_| c + 1 < heads.len()).map_or("General".into(), style);
+        let mut st = (*fmt(f, true)).clone();
+        st.h = HAlign::Right;
+        out.push((Pos::new(0, c as u32 + 1), v.clone(), Arc::new(st)));
+    }
+    let mut lines: Vec<(Option<Group>, Value)> = rows.into_iter().map(|(k, v)| (Some(k), label(&v))).collect();
+    lines.push((None, Value::text("Total")));
+    for (i, (a, v)) in lines.iter().enumerate() {
+        let (row, total) = (i as u32 + 1, a.is_none());
+        out.push((Pos::new(row, 0), v.clone(), fmt(if total { "General".into() } else { style(o.by) }, total)));
+        for (c, (b, _)) in heads.iter().enumerate() {
+            if let Some(v) = cells.get(&(a.clone(), b.clone())) {
+                out.push((Pos::new(row, c as u32 + 1), o.how.of(v), fmt(number.clone(), total)));
+            }
+        }
+    }
+    let place = wb.sheets.iter().position(|x| x.id == id).map_or(0, |i| i + 1);
+    let new = wb.add_sheet(place);
+    let sheet_name = wb.unique_name("Summary");
+    let s = wb.sheet_mut(new).unwrap();
+    s.name = sheet_name;
+    s.freeze = (1, 1);
+    let wide = |t: &str| (t.chars().count() as f32 * 8.0 + 24.0).clamp(DEFAULT_COL_W, 320.0);
+    for (p, v, st) in out {
+        let w = wide(&numfmt::format(&v, &st.fmt).text);
+        if w > s.col_width(p.col) {
+            s.col_w.insert(p.col, w);
+        }
+        s.set_content(p, if v.is_empty() { Content::Empty } else { Content::Value(v) });
+        s.set_style(p, st);
+    }
+    Ok(new)
+}
+
 #[derive(Copy, Clone, PartialEq, Debug)]
 pub enum Axis {
     Row,

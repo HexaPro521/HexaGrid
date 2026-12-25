@@ -929,6 +929,13 @@ impl App {
         }
     }
 
+    pub fn summarize(&mut self, o: &ops::Summary) {
+        let id = self.active;
+        if let Some(new) = self.change(|wb, eng| ops::summarize(wb, eng, id, o)) {
+            self.active = new;
+        }
+    }
+
     pub fn add_chart(&mut self, kind: ChartKind) {
         let (r, _) = self.table();
         let series = super::charts::series_from(&self.wb, &self.eng, self.active, r, kind == ChartKind::Scatter);
