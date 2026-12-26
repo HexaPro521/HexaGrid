@@ -464,8 +464,9 @@ pub const FORMATS: [(&str, &str); 10] = [
     ("Text", "@"),
 ];
 
-pub fn toolbar(app: &mut App, ui: &mut Ui) {
-    ui.horizontal_wrapped(|ui| {
+/// With `wrap` in as many lines as it needs, otherwise in one that can be swiped.
+pub fn toolbar(app: &mut App, ui: &mut Ui, wrap: bool) {
+    let add = |ui: &mut Ui| {
         ui.spacing_mut().item_spacing = vec2(1.0, 2.0);
         let sep = |ui: &mut Ui| {
             let (r, _) = ui.allocate_exact_size(vec2(7.0, 28.0), Sense::hover());
@@ -619,7 +620,8 @@ pub fn toolbar(app: &mut App, ui: &mut Ui) {
         if tool(ui, '\u{E721}', "Find (Ctrl+F)", false) {
             dialogs::open_find(app, false);
         }
-    });
+    };
+    if wrap { ui.horizontal_wrapped(add).inner } else { ui.horizontal(add).inner }
 }
 
 // Formula bar ----------------------------------------------------------------
@@ -852,13 +854,15 @@ pub fn status(app: &mut App, ui: &mut Ui) {
     let stats = app.stats.as_ref().and_then(|s| s.1);
     ui.horizontal_centered(|ui| {
         let small = |t: String| RichText::new(t).size(12.5);
+        // A phone has room for one message or the sum.
+        let narrow = hexa_ui::narrow(ui.ctx());
         let seen = app.toast.as_ref().map(|t| t.1).map_or(1.0, |end| app.motion.toast(app.now, end, super::app::TOAST_TIME));
         let left = match (&app.toast, &app.edit) {
             (Some((t, _)), _) => small(t.clone()).color(th.text.gamma_multiply(seen)),
             (_, Some(e)) => small(if app.can_point() { "Select cells or keep typing" } else if e.quick { "Enter" } else { "Edit" }.into()).color(th.muted),
             _ if app.painter.is_some() => small("Click a cell to apply the copied format. Esc cancels.".into()).color(th.text),
             _ if app.ants => small(theme::keys("Select where to paste, then press Enter or Ctrl+V.")).color(th.muted),
-            _ => small("Ready".into()).color(th.muted),
+            _ => small(if narrow { "" } else { "Ready" }.into()).color(th.muted),
         };
         ui.label(left);
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -872,7 +876,7 @@ pub fn status(app: &mut App, ui: &mut Ui) {
             if tool(ui, '\u{E738}', "Zoom out", false) {
                 z(app, -1.0);
             }
-            if let Some((sum, n, filled, lo, hi)) = stats {
+            if let Some((sum, n, filled, lo, hi)) = stats.filter(|_| !narrow || app.toast.is_none()) {
                 ui.add_space(12.0);
                 let fmt = app.style().fmt.clone();
                 let f = |v: f64| {
@@ -880,7 +884,9 @@ pub fn status(app: &mut App, ui: &mut Ui) {
                     numfmt::format(&Value::Num(v), if fmt == "@" { "General" } else { &fmt }).text
                 };
                 let mut t = vec![format!("Count {filled}")];
-                if n > 0 {
+                if n > 0 && narrow {
+                    t = vec![format!("Sum {}", f(sum))];
+                } else if n > 0 {
                     t.insert(0, format!("Average {}", f(sum / n as f64)));
                     t.insert(0, format!("Sum {}", f(sum)));
                     t.push(format!("Min {}", f(lo)));

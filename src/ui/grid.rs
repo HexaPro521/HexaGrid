@@ -76,6 +76,8 @@ pub enum Drag {
     ChartSize(u64, f32, f32),
     ScrollV(f32),
     ScrollH(f32),
+    /// A finger on a cell: where it was put down, the scroll position then, and whether it moved.
+    Finger(Pos2, (f64, f64), Pos, bool),
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -268,6 +270,11 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
             app.zoom = (z * zoom).clamp(0.4, 4.0);
         }
         let d = ctx.input(|i| i.smooth_scroll_delta());
+        let d = d + ctx.input(|i| i.multi_touch()).map_or(vec2(0.0, 0.0), |t| {
+            // Two fingers move and zoom, whatever the first one began.
+            app.drag = Drag::None;
+            t.translation_delta
+        });
         let v = app.view();
         v.scroll.0 = (v.scroll.0 - (d.x / z) as f64).max(0.0);
         v.scroll.1 = (v.scroll.1 - (d.y / z) as f64).max(0.0);
@@ -567,6 +574,16 @@ fn mouse(app: &mut App, ctx: &egui::Context, g: &Geo, resp: &egui::Response, hit
     }
     if pressed && resp.contains_pointer() {
         ctx.memory_mut(|m| m.request_focus(resp.id));
+        // A finger scrolls. On what is already selected it extends the selection instead.
+        if let Hit::Cell(c) = hit
+            && ctx.input(|i| i.any_touches())
+            && app.edit.is_none()
+            && app.painter.is_none()
+            && app.cursor() != *c
+        {
+            app.drag = Drag::Finger(p, app.view().scroll, *c, false);
+            return;
+        }
         press(app, g, hit, p, m);
         return;
     }
@@ -575,6 +592,13 @@ fn mouse(app: &mut App, ctx: &egui::Context, g: &Geo, resp: &egui::Response, hit
     }
     if !down {
         let d = std::mem::take(&mut app.drag);
+        if let Drag::Finger(at, _, c, moved) = d {
+            if !moved {
+                press(app, g, &Hit::Cell(c), at, m);
+                app.drag = Drag::None;
+            }
+            return;
+        }
         return finish(app, d);
     }
     drag(app, ctx, g, p);
@@ -734,6 +758,12 @@ fn drag(app: &mut App, ctx: &egui::Context, g: &Geo, p: Pos2) {
             let f = ((at - grab) / (len - size).max(1.0)).clamp(0.0, 1.0) as f64;
             let s = &mut app.view().scroll;
             *(if v { &mut s.1 } else { &mut s.0 }) = f * (total - view);
+        }
+        Drag::Finger(from, scroll, c, moved) => {
+            if moved || p.distance(from) > 8.0 {
+                app.view().scroll = ((scroll.0 - ((p.x - from.x) / z) as f64).max(0.0), (scroll.1 - ((p.y - from.y) / z) as f64).max(0.0));
+                app.drag = Drag::Finger(from, scroll, c, true);
+            }
         }
         Drag::None => {}
     }

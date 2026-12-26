@@ -390,7 +390,7 @@ fn modal(app: &mut App, ctx: &egui::Context, d: &mut Dialog) -> After {
     }
     m = m.frame(egui::Frame::popup(&ctx.global_style()).inner_margin(if anchor.is_some() { 8 } else { 16 }));
     let r = m.show(ctx, |ui| {
-        ui.set_max_width(520.0);
+        ui.set_max_width(hexa_ui::fit(ui.ctx(), 520.0));
         content(app, ui, d)
     });
     if r.should_close() { Close } else { r.inner }
@@ -401,7 +401,7 @@ fn content(app: &mut App, ui: &mut Ui, d: &mut Dialog) -> After {
     match d {
         Dialog::None | Dialog::Find { .. } => return Close,
         Dialog::Message(t) => {
-            ui.set_width(380.0);
+            ui.set_width(hexa_ui::fit(ui.ctx(), 380.0));
             ui.label(t.as_str());
             ui.add_space(8.0);
             if primary(ui, "OK").clicked() || enter(ui) {
@@ -570,7 +570,7 @@ fn content(app: &mut App, ui: &mut Ui, d: &mut Dialog) -> After {
         }
         Dialog::Functions { query } => {
             title(ui, "Insert function");
-            ui.set_width(500.0);
+            ui.set_width(hexa_ui::fit(ui.ctx(), 500.0));
             let r = ui.add(TextEdit::singleline(query).hint_text("Search by name or purpose").desired_width(f32::INFINITY)).named("Search functions");
             if ui.memory(|m| m.focused().is_none()) {
                 r.request_focus();
@@ -623,7 +623,7 @@ fn content(app: &mut App, ui: &mut Ui, d: &mut Dialog) -> After {
         }
         Dialog::Format { code } => {
             title(ui, "Number format");
-            ui.set_width(400.0);
+            ui.set_width(hexa_ui::fit(ui.ctx(), 400.0));
             let v = app.eng.value(&app.wb, app.active, app.cursor());
             let v = if v.is_empty() { Value::Num(1234.567) } else { v };
             ui.horizontal(|ui| {
@@ -656,7 +656,7 @@ fn content(app: &mut App, ui: &mut Ui, d: &mut Dialog) -> After {
             }
         }
         Dialog::Filter { col, all, off, query, .. } => {
-            ui.set_width(230.0);
+            ui.set_width(hexa_ui::fit(ui.ctx(), 230.0));
             let c = *col;
             let mut done = false;
             for (t, desc) in [("Sort A to Z", false), ("Sort Z to A", true)] {
@@ -1045,7 +1045,7 @@ fn content(app: &mut App, ui: &mut Ui, d: &mut Dialog) -> After {
 
 fn cond(app: &mut App, ui: &mut Ui, f: &mut CondForm) -> After {
     title(ui, "Conditional formatting");
-    ui.set_width(470.0);
+    ui.set_width(hexa_ui::fit(ui.ctx(), 470.0));
     let th = theme::get(ui.ctx());
     let (mut del, mut up) = (None, None);
     let rules = app.sheet().cond.clone();
@@ -1155,7 +1155,7 @@ fn find(app: &mut App, ctx: &egui::Context, d: &mut Dialog) -> After {
         .resizable(false)
         .default_pos(egui::pos2(area.max.x - 400.0, area.min.y + 160.0));
     win.show(ctx, |ui| {
-        ui.set_width(340.0);
+        ui.set_width(hexa_ui::fit(ui.ctx(), 340.0));
         let r = ui.add(TextEdit::singleline(&mut opts.text).id(Id::unique("find_text")).hint_text("Find").desired_width(f32::INFINITY)).named("Find");
         if std::mem::take(focus) {
             r.request_focus();

@@ -94,15 +94,22 @@ impl Gui {
         }
 
         let bar = |x: i8, y: i8| Frame::new().inner_margin(Margin::symmetric(x, y)).fill(theme::get(&ctx).chrome);
+        hexa_ui::follow_touch(&ctx);
         hexa_ui::strip(ui, &hexa_ui::GRID);
-        Panel::top("menu").frame(bar(6, 2)).show(ui, |ui| panels::menu(app, ui));
-        Panel::top("tools").frame(bar(6, 3)).show(ui, |ui| panels::toolbar(app, ui));
+        Panel::top("menu").frame(bar(6, 2)).show(ui, |ui| hexa_ui::swipe(ui, "menu", |ui| panels::menu(app, ui)));
+        if hexa_ui::narrow(&ctx) {
+            Panel::top("tools").frame(bar(6, 3)).show(ui, |ui| hexa_ui::swipe(ui, "tools", |ui| panels::toolbar(app, ui, false)));
+        } else {
+            Panel::top("tools").frame(bar(6, 3)).show(ui, |ui| panels::toolbar(app, ui, true));
+        }
         let h = panels::formula_height(app, ui);
         Panel::top("formula").frame(bar(0, 0)).exact_size(h).show(ui, |ui| panels::formula_bar(app, ui));
         Panel::bottom("status").frame(bar(8, 0)).exact_size(28.0).show(ui, |ui| panels::status(app, ui));
         Panel::bottom("tabs").frame(bar(4, 0)).exact_size(32.0).show(ui, |ui| panels::tabs(app, ui));
         egui::CentralPanel::no_frame().show(ui, |ui| grid::show(app, ui));
         dialogs::show(app, &ctx);
+        #[cfg(target_arch = "wasm32")]
+        web::can_go_back(!app.dialog.is_none() || app.edit.is_some() || egui::Popup::is_any_open(&ctx));
         #[cfg(target_arch = "wasm32")]
         if std::mem::take(&mut app.pick) {
             web::pick(&ctx);

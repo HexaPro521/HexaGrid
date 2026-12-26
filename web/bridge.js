@@ -28,6 +28,8 @@ export function download(name, bytes) {
 }
 
 export function print_page(html) {
+  // Set by the Android app, where pages cannot print.
+  if (globalThis.Droid?.print) return void globalThis.Droid.print(html);
   document.getElementById("print")?.remove();
   const f = document.createElement("iframe");
   f.id = "print";

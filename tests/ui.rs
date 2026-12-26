@@ -66,6 +66,50 @@ fn typed(h: &mut H, t: &str) {
     h.step();
 }
 
+fn finger(h: &mut H, phase: egui::TouchPhase, p: Pos2) {
+    let pressed = phase == egui::TouchPhase::Start;
+    h.event(Event::Touch { device_id: egui::TouchDeviceId(0), id: egui::TouchId(1), phase, pos: p, force: None });
+    match phase {
+        egui::TouchPhase::Move => h.event(Event::PointerMoved(p)),
+        _ => {
+            h.event(Event::PointerMoved(p));
+            h.event(Event::PointerButton { pos: p, button: PointerButton::Primary, pressed, modifiers: NONE });
+        }
+    }
+    h.step();
+}
+
+#[test]
+fn phone() {
+    use egui::TouchPhase::*;
+    let mut h = start(true);
+    h.set_size(vec2(390.0, 800.0));
+    h.run_steps(4);
+    shot(&mut h, "phone");
+    // A finger scrolls and leaves the selection alone.
+    let (a, b) = (pos2(200.0, 600.0), pos2(200.0, 300.0));
+    finger(&mut h, Start, a);
+    for i in 1..=6 {
+        finger(&mut h, Move, a + (b - a) * i as f32 / 6.0);
+    }
+    finger(&mut h, End, b);
+    assert!((app(&mut h).view().scroll.1 - 300.0).abs() < 60.0, "{:?}", app(&mut h).view().scroll);
+    assert_eq!(app(&mut h).cursor(), Pos::default());
+    // A tap selects, and moving on from there selects more.
+    let c = pos2(150.0, 400.0);
+    finger(&mut h, Start, c);
+    finger(&mut h, End, c);
+    let first = app(&mut h).cursor();
+    assert_ne!(first, Pos::default());
+    h.run_steps(8);
+    finger(&mut h, Start, c);
+    finger(&mut h, Move, c + vec2(0.0, 40.0));
+    finger(&mut h, Move, c + vec2(0.0, 80.0));
+    finger(&mut h, End, c + vec2(0.0, 80.0));
+    assert!(app(&mut h).range().end.row > first.row + 1);
+    shot(&mut h, "phone-range");
+}
+
 fn button(h: &mut H, p: Pos2, pressed: bool, m: Modifiers) {
     h.event(Event::PointerButton { pos: p, button: PointerButton::Primary, pressed, modifiers: m });
     h.step();
