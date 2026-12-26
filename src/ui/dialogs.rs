@@ -30,6 +30,7 @@ pub enum Dialog {
     },
     Help,
     Summary(ops::Summary),
+    Goal { goal: String, want: String, change: String, note: String },
     Functions {
         query: String,
     },
@@ -159,6 +160,10 @@ pub fn open_sort(app: &mut App) {
     }
     let c = app.cursor().col.clamp(range.start.col, range.end.col);
     app.dialog = Dialog::Sort { range, header, keys: vec![(c, false)] };
+}
+
+pub fn open_goal(app: &mut App) {
+    app.dialog = Dialog::Goal { goal: app.cursor().name(), want: String::new(), change: String::new(), note: String::new() };
 }
 
 pub fn open_summary(app: &mut App) {
@@ -770,6 +775,43 @@ fn content(app: &mut App, ui: &mut Ui, d: &mut Dialog) -> After {
                 Some(true) => {
                     app.sort_by(*range, *header, keys);
                     return Close;
+                }
+                Some(false) => return Close,
+                None => {}
+            }
+        }
+        Dialog::Goal { goal, want, change, note } => {
+            title(ui, "Goal seek");
+            ui.set_width(hexa_ui::fit(ui.ctx(), 330.0));
+            egui::Grid::new("goal").num_columns(2).spacing([12.0, 8.0]).show(ui, |ui| {
+                for (t, name, v, hint) in [("The formula in", "Formula cell", &mut *goal, "B4"), ("should give", "Goal", &mut *want, "1000"), ("by changing", "Changing cell", &mut *change, "B1")] {
+                    ui.label(t);
+                    ui.add(TextEdit::singleline(v).hint_text(hint).desired_width(150.0)).named(name);
+                    ui.end_row();
+                }
+            });
+            if !note.is_empty() {
+                ui.label(RichText::new(note.as_str()).color(ui.visuals().error_fg_color));
+            }
+            match buttons(ui, "Find", true) {
+                Some(true) => {
+                    let cell = |t: &str| crate::formula::parse_cell(t.trim()).map(|c| Pos::new(c.row, c.col)).ok_or(format!("“{}” is not a cell.", t.trim()));
+                    let find = || {
+                        let (g, c) = (cell(goal)?, cell(change)?);
+                        let w = match ops::parse_entry(want.trim())?.0 {
+                            Content::Value(Value::Num(n)) => n,
+                            _ => return Err("The goal must be a number.".to_string()),
+                        };
+                        Ok((c, ops::goal_seek(&app.wb, app.active, g, w, c)?))
+                    };
+                    match find() {
+                        Ok((c, x)) => {
+                            app.on_sheet(|s| s.set_content(c, Content::Value(Value::Num(x))));
+                            app.say(&format!("{} is now {}.", c.name(), numfmt::format(&Value::Num(x), "General").text));
+                            return Close;
+                        }
+                        Err(e) => *note = e,
+                    }
                 }
                 Some(false) => return Close,
                 None => {}

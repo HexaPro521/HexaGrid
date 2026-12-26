@@ -110,6 +110,83 @@ pub struct Summary {
 }
 
 /// Puts a summary of a table on a new sheet after it.
+/// Finds the number for the cell `change` that makes the formula in `goal` give `want`.
+pub fn goal_seek(wb: &Workbook, id: SheetId, goal: Pos, want: f64, change: Pos) -> Result<f64, String> {
+    let s = wb.sheet(id).ok_or("There is no such sheet.")?;
+    if !matches!(s.content(goal), Content::Formula(_)) {
+        return Err(format!("{} must hold a formula.", goal.name()));
+    }
+    if matches!(s.content(change), Content::Formula(_)) {
+        return Err(format!("{} must hold a number, not a formula.", change.name()));
+    }
+    let first = match s.content(change) {
+        Content::Value(Value::Num(n)) => *n,
+        _ => 0.0,
+    };
+    let mut now = wb.clone();
+    let mut eng = Engine::new(&now);
+    // How far off the result is for a number.
+    let mut off = |x: f64| -> Option<f64> {
+        let mut next = now.clone();
+        next.sheet_mut(id)?.set_content(change, Content::Value(Value::Num(x)));
+        eng.sync(&now, &next);
+        now = next;
+        match eng.value(&now, id, goal) {
+            Value::Num(n) if n.is_finite() => Some(n - want),
+            _ => None,
+        }
+    };
+    let close = |y: f64| y.abs() <= 1e-9 * want.abs().max(1.0);
+    let none = || "No number was found that gives this result.".to_string();
+    let y = off(first).ok_or_else(|| format!("{} does not give a number.", goal.name()))?;
+    if close(y) {
+        return Ok(first);
+    }
+    // Looks on both sides, farther each time, for two numbers with the result between them.
+    let mut step = (first.abs() * 0.01).max(0.01);
+    let (mut lo, mut hi) = ((first, y), (first, y));
+    let mut pair = None;
+    for _ in 0..80 {
+        for (end, x) in [(&mut hi, first + step), (&mut lo, first - step)] {
+            if let Some(y) = off(x) {
+                if close(y) {
+                    return Ok(x);
+                }
+                if y.signum() != end.1.signum() {
+                    pair = Some((*end, (x, y)));
+                    break;
+                }
+                *end = (x, y);
+            }
+        }
+        if pair.is_some() {
+            break;
+        }
+        step *= 1.6;
+    }
+    let (mut a, mut b) = pair.ok_or_else(none)?;
+    for i in 0..200 {
+        // Mostly along the straight line between the two, sometimes the middle.
+        let mut x = b.0 - b.1 * (b.0 - a.0) / (b.1 - a.1);
+        if i % 3 == 2 || !x.is_finite() || x <= a.0.min(b.0) || x >= a.0.max(b.0) {
+            x = (a.0 + b.0) / 2.0;
+        }
+        if x == a.0 || x == b.0 {
+            break;
+        }
+        let y = off(x).ok_or_else(none)?;
+        if close(y) {
+            // 12 rather than 11.999999999998, if that is as good.
+            let round = (x * 1e6).round() / 1e6;
+            return Ok(if off(round).is_some_and(close) { round } else { x });
+        }
+        if y.signum() == a.1.signum() { a = (x, y) } else { b = (x, y) }
+    }
+    let best = if a.1.abs() < b.1.abs() { a } else { b };
+    // A jump over the goal is not a solution.
+    if best.1.abs() <= 1e-6 * want.abs().max(1.0) { Ok(best.0) } else { Err(none()) }
+}
+
 pub fn summarize(wb: &mut Workbook, eng: &Engine, id: SheetId, o: &Summary) -> Result<SheetId, String> {
     let s = wb.sheet(id).ok_or("The sheet no longer exists.")?;
     let r = s.clip(o.range).ok_or("There is nothing in these cells.")?;

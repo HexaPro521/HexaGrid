@@ -568,11 +568,12 @@ fn every_dialog_opens() {
     showcase(&mut h);
     go(&mut h, "B3");
     type Open = fn(&mut App);
-    let list: [(&str, Open); 11] = [
+    let list: [(&str, Open); 12] = [
         ("functions", dialogs::open_functions),
         ("format", dialogs::open_format),
         ("sort", dialogs::open_sort),
         ("summary", dialogs::open_summary),
+        ("goal", dialogs::open_goal),
         ("chart", |a| dialogs::open_chart(a, 1)),
         ("cond", dialogs::open_cond),
         ("valid", dialogs::open_valid),
@@ -731,4 +732,40 @@ fn animations_move_and_can_be_turned_off() {
     h.step();
     let m = &app(&mut h).motion;
     assert!(!m.busy && m.outline == [0.0; 4] && m.scroll == (0.0, 0.0));
+}
+
+#[test]
+fn goal_seek_finds_the_number() {
+    let mut h = start(true);
+    let id = app(&mut h).active;
+    app(&mut h).on_sheet(|s| {
+        for (c, t) in [("A1", "3"), ("A2", "=A1*A1+1"), ("A3", "=PMT(A4/12,360,-200000)"), ("A4", "0.05"), ("A5", "=ROUND(A1,0)"), ("A6", "=SIN(A1)")] {
+            ops::enter(s, pos(c), t).unwrap();
+        }
+    });
+    let find = |a: &App, g: &str, w: f64, c: &str| ops::goal_seek(&a.wb, id, pos(g), w, pos(c));
+    let a = app(&mut h);
+    assert_eq!(find(a, "A2", 145.0, "A1"), Ok(12.0));
+    let r = find(a, "A3", 1199.1010503, "A4").unwrap();
+    assert!((r - 0.06).abs() < 1e-8, "{r}");
+    // Between two steps, out of reach, and the wrong cells.
+    for (g, w, c) in [("A5", 2.5, "A1"), ("A6", 2.0, "A1"), ("A1", 1.0, "A4"), ("A2", 1.0, "A3")] {
+        assert!(find(a, g, w, c).is_err(), "{g} {w}");
+    }
+    go(&mut h, "A2");
+    dialogs::open_goal(app(&mut h));
+    h.run_steps(2);
+    for (n, t) in [("Goal", "26"), ("Changing cell", "a1")] {
+        h.get_by_label(n).focus();
+        h.run_steps(1);
+        h.event(eframe::egui::Event::Text(t.into()));
+        h.run_steps(2);
+    }
+    shot(&mut h, "goal");
+    h.get_by_label("Find").click();
+    h.run_steps(3);
+    assert!(app(&mut h).dialog.is_none());
+    assert_eq!((text(&mut h, "A1"), text(&mut h, "A2")), ("5".into(), "26".into()));
+    key(&mut h, CTRL, Key::Z);
+    assert_eq!(text(&mut h, "A1"), "3");
 }

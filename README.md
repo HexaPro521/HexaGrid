@@ -27,7 +27,7 @@ The program is `target/release/hexagrid` (`hexagrid.exe` on Windows).
 - **Entry**: click or use the arrow keys to insert references, coloured references, function completion, argument help,
   F4 for absolute references, fill handle, Alt+Enter for a new line.
 - **Format**: fonts, colours, borders, alignment, wrapping, merged cells, number formats, conditional formatting.
-- **Data**: sort, filter, summary tables, find and replace, validation lists, duplicate removal, names, notes.
+- **Data**: sort, filter, summary tables, goal seek (the number that makes a formula give a result), find and replace, validation lists, duplicate removal, names, notes.
 - **Charts**: column, stacked column, bar, line, area, scatter, pie, doughnut.
 - **Files**: its own `.hexagrid` (older versions: `.hexa`), `.xlsx`, `.csv`, `.tsv`. Exports `.html`. Prints through the browser.
 - **Graphics**: drawn on the GPU with Vulkan on Windows and Linux (DirectX 12 as the backup on Windows) and Metal on
@@ -101,3 +101,8 @@ A pushed tag such as `v0.1.0` builds, tests and publishes all three versions (`.
 They go to `Releases\HexaGrid\<version>` there, as `HexaGrid-<version>-<system>`, with their checksums.
 The look (colours, fonts, the gradient, icons) is shared too: change it in `Shared\hexa-ui`, then run
 `Shared\sync.ps1`, which updates the copy in `vendor/hexa-ui`.
+
+## Phones
+
+It works by touch on Android (the `.apk` of a release) and on iPhones and iPads (open the website and choose
+**Share > Add to Home Screen**).

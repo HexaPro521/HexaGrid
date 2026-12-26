@@ -199,6 +199,9 @@ pub fn menu(app: &mut App, ui: &mut Ui) {
             if ui.button("Summary table…").clicked() {
                 dialogs::open_summary(app);
             }
+            if ui.button("Goal seek…").on_hover_text("Finds the number that makes a formula give a result").clicked() {
+                dialogs::open_goal(app);
+            }
             if ui.button("Data validation…").clicked() {
                 dialogs::open_valid(app);
             }
