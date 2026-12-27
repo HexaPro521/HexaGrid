@@ -1,7 +1,7 @@
 # HexaGrid
 
 HexaGrid is a spreadsheet editor for Windows, Linux, macOS and the browser, written in Rust with egui/eframe.
-It is one of thirteen Hexa apps that look and work alike. `README.md` says what it can do.
+It is one of the Hexa apps, which look and work alike. `README.md` says what it can do.
 
 ## Code
 - `model.rs`: workbook, sheets, cells. `formula.rs`, `engine.rs`, `functions.rs`, `scalar.rs`: parser, recalculation, functions.
