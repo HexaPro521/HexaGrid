@@ -6,6 +6,7 @@ use crate::functions::sort_order;
 use crate::model::*;
 use crate::numfmt;
 use imbl::{OrdMap, OrdSet};
+use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
@@ -61,7 +62,7 @@ pub fn enter(sheet: &mut Sheet, p: Pos, text: &str) -> Result<(), String> {
 }
 
 /// How a summary puts the numbers of a group together.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
 pub enum Total {
     Sum,
     Count,
@@ -98,18 +99,43 @@ impl Total {
     }
 }
 
-/// What a summary table shows: a row for everything in `by`, and a column for everything in `across`.
-#[derive(Clone, PartialEq, Debug)]
+/// What a summary table shows: a row for everything in `by`, inside each other, and a column for everything in
+/// `across`. It stays with its sheet, so that it can be made again when the table changes.
+#[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
 pub struct Summary {
+    pub source: SheetId,
     pub range: Range,
     pub header: bool,
-    pub by: u32,
+    pub by: Vec<u32>,
     pub across: Option<u32>,
-    pub value: u32,
-    pub how: Total,
+    pub values: Vec<(u32, Total)>,
+    /// Rows and columns it filled the last time, from A1.
+    #[serde(default)]
+    pub size: (u32, u32),
 }
 
-/// Puts a summary of a table on a new sheet after it.
+impl Summary {
+    pub const MOST: usize = 4;
+
+    /// Whether all its columns are in its table. Files can hold anything.
+    pub fn valid(&self) -> bool {
+        let cols = self.range.start.col..=self.range.end.col;
+        let all = self.by.iter().chain(&self.across).chain(self.values.iter().map(|v| &v.0));
+        !self.by.is_empty() && !self.values.is_empty() && self.range.end.col < MAX_COLS && all.into_iter().all(|c| cols.contains(c))
+    }
+
+    /// The same table after lines were added or removed in it.
+    fn shifted(mut self, sh: &Shift) -> Option<Summary> {
+        self.range = sh.range(self.range)?;
+        if sh.axis == Axis::Col {
+            self.by = self.by.iter().filter_map(|c| sh.index(*c)).collect();
+            self.across = self.across.and_then(|c| sh.index(c));
+            self.values = self.values.iter().filter_map(|v| Some((sh.index(v.0)?, v.1))).collect();
+        }
+        self.valid().then_some(self)
+    }
+}
+
 /// Finds the number for the cell `change` that makes the formula in `goal` give `want`.
 pub fn goal_seek(wb: &Workbook, id: SheetId, goal: Pos, want: f64, change: Pos) -> Result<f64, String> {
     let s = wb.sheet(id).ok_or("There is no such sheet.")?;
@@ -187,8 +213,75 @@ pub fn goal_seek(wb: &Workbook, id: SheetId, goal: Pos, want: f64, change: Pos) 
     if best.1.abs() <= 1e-6 * want.abs().max(1.0) { Ok(best.0) } else { Err(none()) }
 }
 
-pub fn summarize(wb: &mut Workbook, eng: &Engine, id: SheetId, o: &Summary) -> Result<SheetId, String> {
-    let s = wb.sheet(id).ok_or("The sheet no longer exists.")?;
+/// Puts a summary of a table on a new sheet after it.
+pub fn summarize(wb: &mut Workbook, eng: &Engine, o: &Summary) -> Result<SheetId, String> {
+    let cells = summary_cells(wb, eng, o)?;
+    let place = wb.sheets.iter().position(|x| x.id == o.source).map_or(0, |i| i + 1);
+    let new = wb.add_sheet(place);
+    let name = wb.unique_name("Summary");
+    let s = wb.sheet_mut(new).unwrap();
+    s.name = name;
+    put_summary(s, Summary { size: (0, 0), ..o.clone() }, cells)?;
+    Ok(new)
+}
+
+/// Makes the summary on a sheet again, as `o` says. Rows that were added right below the table count too.
+pub fn update_summary(wb: &mut Workbook, eng: &Engine, id: SheetId, o: &Summary) -> Result<(), String> {
+    let mut o = o.clone();
+    let s = wb.sheet(o.source).ok_or("The table of this summary no longer exists.")?;
+    let filled = |row| (o.range.start.col..=o.range.end.col).any(|c| *s.content(Pos::new(row, c)) != Content::Empty);
+    while o.range.end.row + 1 < MAX_ROWS && filled(o.range.end.row + 1) {
+        o.range.end.row += 1;
+    }
+    let cells = summary_cells(wb, eng, &o)?;
+    put_summary(wb.sheet_mut(id).ok_or("The sheet no longer exists.")?, o, cells)
+}
+
+/// Makes every summary of the workbook again. Returns how many there are.
+pub fn update_summaries(wb: &mut Workbook, eng: &Engine) -> Result<usize, String> {
+    let all: Vec<(SheetId, Summary)> = wb.sheets.iter().filter_map(|s| Some((s.id, (**s.summary.as_ref()?).clone()))).collect();
+    for (id, o) in &all {
+        update_summary(wb, eng, *id, o)?;
+    }
+    Ok(all.len())
+}
+
+type Made = Vec<(Pos, Value, Arc<Style>)>;
+
+fn put_summary(s: &mut Sheet, mut o: Summary, cells: Made) -> Result<(), String> {
+    let size = cells.iter().fold((0, 0), |m, (p, ..)| (m.0.max(p.row + 1), m.1.max(p.col + 1)));
+    let area = |(r, c): (u32, u32)| (r > 0 && c > 0).then(|| Range::new(Pos::default(), Pos::new(r - 1, c - 1)));
+    // What is there now decides, whatever `o` says.
+    let (was, by) = s.summary.as_ref().map_or(((0, 0), 0), |o| (o.size, o.by.len() as u32));
+    let old = area(was);
+    if let Some(new) = area(size) {
+        let taken = s.cells_in(new).find(|(p, c)| c.content != Content::Empty && !old.is_some_and(|o| o.contains(**p)));
+        if let Some((p, _)) = taken {
+            return Err(format!("The summary needs the cell {}, which is not empty. Move it farther away first.", p.name()));
+        }
+    }
+    if let Some(old) = old {
+        clear(s, old, true, true);
+    }
+    if s.freeze == (by.min(1), by) {
+        s.freeze = (1, o.by.len() as u32);
+    }
+    let wide = |t: &str| (t.chars().count() as f32 * 8.0 + 24.0).clamp(DEFAULT_COL_W, 320.0);
+    for (p, v, st) in cells {
+        let w = wide(&numfmt::format(&v, &st.fmt).text);
+        if w > s.col_width(p.col) && !s.hidden_cols.contains(&p.col) {
+            s.col_w.insert(p.col, w);
+        }
+        s.set_content(p, if v.is_empty() { Content::Empty } else { Content::Value(v) });
+        s.set_style(p, st);
+    }
+    o.size = size;
+    s.summary = Some(Arc::new(o));
+    Ok(())
+}
+
+fn summary_cells(wb: &Workbook, eng: &Engine, o: &Summary) -> Result<Made, String> {
+    let s = wb.sheet(o.source).ok_or("The table of this summary no longer exists.")?;
     let r = s.clip(o.range).ok_or("There is nothing in these cells.")?;
     let first = r.start.row + o.header as u32;
     if first > r.end.row {
@@ -199,78 +292,105 @@ pub fn summarize(wb: &mut Workbook, eng: &Engine, id: SheetId, o: &Summary) -> R
         let t = if o.header { shown(wb, eng, s, Pos::new(r.start.row, col)) } else { String::new() };
         if t.is_empty() { format!("Column {}", col_name(col)) } else { t }
     };
-    // Upper and lower case count as the same, as everywhere in the app. The first spelling is shown.
-    type Group = (bool, String);
-    let key = |v: &Value| -> Group { (matches!(v, Value::Text(_)), v.plain().to_lowercase()) };
-    let groups = |col: u32| {
-        let mut seen = std::collections::HashSet::new();
-        let mut all: Vec<(Group, Value)> =
-            (first..=r.end.row).map(|row| at(row, col)).map(|v| (key(&v), v)).filter(|(k, _)| seen.insert(k.clone())).collect();
-        all.sort_by(|a, b| sort_order(&a.1, &b.1, false));
-        all
+    // The different entries of a column in order, and which of them each row has. Upper and lower case count
+    // as the same, as everywhere in the app. The first spelling is shown.
+    let groups = |col: u32| -> (Vec<Value>, Vec<usize>) {
+        let mut seen: std::collections::HashMap<(bool, String), usize> = Default::default();
+        let mut all: Vec<(Value, usize)> = vec![];
+        let rows: Vec<usize> = (first..=r.end.row)
+            .map(|row| {
+                let v = at(row, col);
+                let n = *seen.entry((matches!(v, Value::Text(_)), v.plain().to_lowercase())).or_insert(all.len());
+                if n == all.len() {
+                    all.push((v, n));
+                }
+                n
+            })
+            .collect();
+        all.sort_by(|a, b| sort_order(&a.0, &b.0, false));
+        let mut place = vec![0; all.len()];
+        all.iter().enumerate().for_each(|(i, (_, n))| place[*n] = i);
+        (all.into_iter().map(|v| v.0).collect(), rows.into_iter().map(|n| place[n]).collect())
     };
-    let rows = groups(o.by);
-    let cols = o.across.map(groups).unwrap_or_default();
-    if cols.len() > 1000 {
-        return Err(format!("{} has more than 1,000 different entries, too many for columns.", name(o.across.unwrap_or(0))));
+    let rows: Vec<_> = o.by.iter().map(|c| groups(*c)).collect();
+    let cols = o.across.map(groups);
+    let across = cols.as_ref().map_or(0, |c| c.0.len());
+    if across * o.values.len() > 1000 {
+        return Err(format!("{} has too many different entries for columns.", name(o.across.unwrap_or(0))));
     }
-    let mut cells: std::collections::HashMap<(Option<Group>, Option<Group>), Vec<Value>> = Default::default();
-    for row in first..=r.end.row {
-        let v = at(row, o.value);
-        let (a, b) = (key(&at(row, o.by)), o.across.map(|c| key(&at(row, c))));
-        // Also for the totals, which for an average is not the sum of the parts.
-        for k in [(Some(a.clone()), b.clone()), (None, b.clone())] {
-            cells.entry(k).or_default().push(v.clone());
-        }
-        if b.is_some() {
-            for k in [(Some(a), None), (None, None)] {
-                cells.entry(k).or_default().push(v.clone());
+    // The rows of the table behind each cell. Totals need them too: an average of averages would be wrong.
+    let mut cells: std::collections::HashMap<(Vec<usize>, Option<usize>), Vec<u32>> = Default::default();
+    let mut lines = std::collections::BTreeSet::new();
+    for (i, row) in (first..=r.end.row).enumerate() {
+        let key: Vec<usize> = rows.iter().map(|g| g.1[i]).collect();
+        for n in 0..=key.len() {
+            for b in [cols.as_ref().map(|c| c.1[i]), None].into_iter().skip(cols.is_none() as usize) {
+                cells.entry((key[..n].to_vec(), b)).or_default().push(row);
             }
         }
+        lines.insert(key);
     }
     let style = |col: u32| s.style(Pos::new(first, col)).fmt.clone();
     let fmt = |f: String, bold| Arc::new(Style { fmt: f, bold, ..Style::default() });
-    let number = if o.how == Total::Count { "General".into() } else { style(o.value) };
     let label = |v: &Value| if v.is_empty() { Value::text("(empty)") } else { v.clone() };
-    let how = Total::ALL.iter().find(|t| t.0 == o.how).map_or("", |t| t.1);
-    let title = format!("{how} of {}", name(o.value));
+    let title = |v: &(u32, Total)| format!("{} of {}", Total::ALL.iter().find(|t| t.0 == v.1).map_or("", |t| t.1), name(v.0));
+    let one = o.values.len() == 1;
 
-    let mut out: Vec<(Pos, Value, Arc<Style>)> = vec![(Pos::new(0, 0), Value::text(name(o.by)), fmt("General".into(), true))];
-    let mut heads: Vec<(Option<Group>, Value)> = cols.into_iter().map(|(k, v)| (Some(k), label(&v))).collect();
-    heads.push((None, Value::text(if o.across.is_some() { "Total" } else { &title })));
-    for (c, (_, v)) in heads.iter().enumerate() {
-        let f = o.across.filter(|_| c + 1 < heads.len()).map_or("General".into(), style);
+    let mut out: Made = vec![];
+    for (i, c) in o.by.iter().enumerate() {
+        out.push((Pos::new(0, i as u32), Value::text(name(*c)), fmt("General".into(), true)));
+    }
+    let labels = o.by.len() as u32;
+    // Every column of numbers: the entry of `across` and the value.
+    let heads: Vec<(Option<usize>, &(u32, Total))> =
+        (0..across).map(Some).chain([None]).flat_map(|b| o.values.iter().map(move |v| (b, v))).collect();
+    for (c, (b, v)) in heads.iter().enumerate() {
+        let entry = b.map(|b| label(&cols.as_ref().unwrap().0[b]));
+        let f = o.across.filter(|_| b.is_some()).map_or("General".into(), style);
+        let (text, f) = match (entry, one) {
+            (Some(e), true) => (e, f),
+            (Some(e), false) => (Value::text(format!("{}: {}", numfmt::format(&e, &f).text, title(v))), "General".into()),
+            (None, true) if o.across.is_some() => (Value::text("Total"), f),
+            (None, false) if o.across.is_some() => (Value::text(format!("Total: {}", title(v))), f),
+            _ => (Value::text(title(v)), f),
+        };
         let mut st = (*fmt(f, true)).clone();
         st.h = HAlign::Right;
-        out.push((Pos::new(0, c as u32 + 1), v.clone(), Arc::new(st)));
+        out.push((Pos::new(0, labels + c as u32), text, Arc::new(st)));
     }
-    let mut lines: Vec<(Option<Group>, Value)> = rows.into_iter().map(|(k, v)| (Some(k), label(&v))).collect();
-    lines.push((None, Value::text("Total")));
-    for (i, (a, v)) in lines.iter().enumerate() {
-        let (row, total) = (i as u32 + 1, a.is_none());
-        out.push((Pos::new(row, 0), v.clone(), fmt(if total { "General".into() } else { style(o.by) }, total)));
-        for (c, (b, _)) in heads.iter().enumerate() {
-            if let Some(v) = cells.get(&(a.clone(), b.clone())) {
-                out.push((Pos::new(row, c as u32 + 1), o.how.of(v), fmt(number.clone(), total)));
+    let mut row = 0;
+    let mut line = |out: &mut Made, key: &[usize], names: Vec<(u32, Value)>, total: bool| {
+        row += 1;
+        for (c, v) in names {
+            let f = if total { "General".into() } else { style(o.by[c as usize]) };
+            out.push((Pos::new(row, c), v, fmt(f, total)));
+        }
+        for (c, (b, (col, how))) in heads.iter().enumerate() {
+            if let Some(rows) = cells.get(&(key.to_vec(), *b)) {
+                let v: Vec<Value> = rows.iter().map(|r| at(*r, *col)).collect();
+                let f = if *how == Total::Count { "General".into() } else { style(*col) };
+                out.push((Pos::new(row, labels + c as u32), how.of(&v), fmt(f, total)));
             }
         }
+    };
+    let lines: Vec<Vec<usize>> = lines.into_iter().collect();
+    if lines.len() as u64 * 2 >= MAX_ROWS as u64 {
+        return Err("The summary would have too many rows.".into());
     }
-    let place = wb.sheets.iter().position(|x| x.id == id).map_or(0, |i| i + 1);
-    let new = wb.add_sheet(place);
-    let sheet_name = wb.unique_name("Summary");
-    let s = wb.sheet_mut(new).unwrap();
-    s.name = sheet_name;
-    s.freeze = (1, 1);
-    let wide = |t: &str| (t.chars().count() as f32 * 8.0 + 24.0).clamp(DEFAULT_COL_W, 320.0);
-    for (p, v, st) in out {
-        let w = wide(&numfmt::format(&v, &st.fmt).text);
-        if w > s.col_width(p.col) {
-            s.col_w.insert(p.col, w);
+    for (i, key) in lines.iter().enumerate() {
+        // An entry is only written where it starts.
+        let same = if i == 0 { 0 } else { key.iter().zip(&lines[i - 1]).take_while(|(a, b)| a == b).count() };
+        let names = (same..key.len()).map(|c| (c as u32, label(&rows[c].0[key[c]]))).collect();
+        line(&mut out, key, names, false);
+        let same = lines.get(i + 1).map_or(0, |n| key.iter().zip(n).take_while(|(a, b)| a == b).count());
+        for n in (same + 1..key.len()).rev() {
+            let v = label(&rows[n - 1].0[key[n - 1]]);
+            let v = numfmt::format(&v, &style(o.by[n - 1])).text;
+            line(&mut out, &key[..n], vec![(n as u32 - 1, Value::text(format!("{v} total")))], true);
         }
-        s.set_content(p, if v.is_empty() { Content::Empty } else { Content::Value(v) });
-        s.set_style(p, st);
     }
-    Ok(new)
+    line(&mut out, &[], vec![(0, Value::text("Total"))], true);
+    Ok(out)
 }
 
 #[derive(Copy, Clone, PartialEq, Debug)]
@@ -455,8 +575,13 @@ pub fn shift_lines(wb: &mut Workbook, id: SheetId, sh: Shift) -> Result<(), Stri
     if s.filter.is_none() {
         s.filtered_rows = OrdSet::new();
     }
+    // Lines added or removed inside a summary make it an ordinary table.
+    s.summary = s.summary.take().filter(|o| sh.at >= if sh.axis == Axis::Row { o.size.0 } else { o.size.1 });
     let name = s.name.clone();
     for s in &mut wb.sheets {
+        if s.summary.as_ref().is_some_and(|o| o.source == id) {
+            s.summary = s.summary.take().and_then(|o| (*o).clone().shifted(&sh)).map(Arc::new);
+        }
         for c in &mut s.charts {
             c.series.retain_mut(|x| {
                 if let Some((i, r)) = x.cats
@@ -503,6 +628,7 @@ pub fn delete_sheet(wb: &mut Workbook, id: SheetId) {
     wb.sheets.retain(|s| s.id != id);
     map_formulas(wb, |_, r| r.sheet.as_ref().is_some_and(|s| s.to_lowercase() == name).then_some(None));
     for s in &mut wb.sheets {
+        s.summary = s.summary.take().filter(|o| o.source != id);
         for c in &mut s.charts {
             c.series.retain(|x| x.vals.0 != id);
             for x in &mut c.series {

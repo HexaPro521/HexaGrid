@@ -402,6 +402,8 @@ struct SheetDoc {
     validations: Vec<Validation>,
     gridlines: bool,
     tab_color: Option<Rgb>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    summary: Option<crate::ops::Summary>,
 }
 
 pub fn to_json(wb: &Workbook) -> Result<Vec<u8>, String> {
@@ -455,6 +457,7 @@ pub fn to_json(wb: &Workbook) -> Result<Vec<u8>, String> {
             validations: s.validations.clone(),
             gridlines: s.gridlines,
             tab_color: s.tab_color,
+            summary: s.summary.as_deref().cloned(),
         });
     }
     let doc = FileDoc {
@@ -516,6 +519,7 @@ pub fn from_json(b: &[u8]) -> Result<Workbook, String> {
         s.validations = x.validations;
         s.gridlines = x.gridlines;
         s.tab_color = x.tab_color;
+        s.summary = x.summary.filter(|o| o.valid()).map(Arc::new);
         wb.next_id = wb.next_id.max(s.id + 1);
         wb.sheets.push(s);
     }

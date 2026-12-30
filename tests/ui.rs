@@ -557,6 +557,25 @@ fn summary_from_the_dialog() {
     assert_eq!(app(&mut h).sheet().name, "Summary");
     assert_eq!((text(&mut h, "A3"), text(&mut h, "B3"), text(&mut h, "B4")), ("Rome".into(), "11".into(), "18".into()));
     shot(&mut h, "summary");
+    // The same dialog changes it: a second level of rows and a second value.
+    dialogs::open_summary(app(&mut h));
+    h.run_steps(3);
+    for b in ["Add rows", "Add values"] {
+        h.get_by_label(b).click();
+        h.run_steps(3);
+    }
+    shot(&mut h, "summary_dialog");
+    h.set_size(vec2(390.0, 844.0));
+    h.run_steps(4);
+    shot(&mut h, "summary_phone");
+    h.set_size(vec2(1280.0, 800.0));
+    h.run_steps(4);
+    h.get_by_label("Change").click();
+    h.run_steps(3);
+    assert_eq!((text(&mut h, "A3"), text(&mut h, "B1"), text(&mut h, "D1")), ("Oslo total".into(), "Year".into(), "Count of Sales".into()));
+    shot(&mut h, "summary_levels");
+    key(&mut h, CTRL, Key::Z);
+    h.run_steps(2);
     key(&mut h, CTRL, Key::Z);
     h.run_steps(2);
     assert_eq!(app(&mut h).wb.sheets.len(), 1);

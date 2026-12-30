@@ -929,10 +929,21 @@ impl App {
         }
     }
 
-    pub fn summarize(&mut self, o: &ops::Summary) {
+    /// Makes a summary, or makes the one on this sheet differently.
+    pub fn summarize(&mut self, o: &ops::Summary, change: bool) {
         let id = self.active;
-        if let Some(new) = self.change(|wb, eng| ops::summarize(wb, eng, id, o)) {
+        if change {
+            self.change(|wb, eng| ops::update_summary(wb, eng, id, o));
+        } else if let Some(new) = self.change(|wb, eng| ops::summarize(wb, eng, o)) {
             self.active = new;
+        }
+    }
+
+    pub fn update_summaries(&mut self) {
+        match self.change(ops::update_summaries) {
+            Some(1) => self.say("The summary is up to date."),
+            Some(n) => self.say(format!("{n} summaries are up to date.")),
+            None => {}
         }
     }
 

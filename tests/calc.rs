@@ -254,9 +254,9 @@ fn summary_tables() {
     let range = Range::new(at("A1"), at("C6"));
     let id = wb.sheets[0].id;
     let mut make = |how, across| {
-        let o = ops::Summary { range, header: true, by: 0, across, value: 2, how };
+        let o = ops::Summary { source: id, range, header: true, by: vec![0], across, values: vec![(2, how)], size: (0, 0) };
         let old = wb.clone();
-        let new = ops::summarize(&mut wb, &e, id, &o).unwrap();
+        let new = ops::summarize(&mut wb, &e, &o).unwrap();
         e.sync(&old, &wb);
         let s = wb.sheet(new).unwrap();
         (0..5).map(|r| (0..4).map(|c| ops::shown(&wb, &e, s, Pos::new(r, c))).collect::<Vec<_>>().join("|")).collect::<Vec<_>>()
@@ -267,8 +267,66 @@ fn summary_tables() {
     // The average of everything, not of the averages.
     assert_eq!(make(Average, None), ["City|Average of Sales||", "oslo|4||", "Rome|15||", "(empty)|1||", "Total|8.75||"]);
     assert_eq!(make(Largest, None)[2], "Rome|20||");
-    let o = ops::Summary { range: Range::new(at("A1"), at("C1")), header: true, by: 0, across: None, value: 2, how: Sum };
-    assert!(ops::summarize(&mut wb, &e, id, &o).is_err());
+    let o = ops::Summary { range: Range::new(at("A1"), at("C1")), header: true, by: vec![0], across: None, values: vec![(2, Sum)], source: id, size: (0, 0) };
+    assert!(ops::summarize(&mut wb, &e, &o).is_err());
+}
+
+#[test]
+fn summaries_with_levels_that_stay_up_to_date() {
+    use ops::Total::*;
+    let (mut wb, mut e) = book(&[
+        ("A1", "City"), ("B1", "Year"), ("C1", "Sales"),
+        ("A2", "Rome"), ("B2", "2025"), ("C2", "10"),
+        ("A3", "Oslo"), ("B3", "2024"), ("C3", "4"),
+        ("A4", "Rome"), ("B4", "2024"), ("C4", "20"),
+        ("A5", "Rome"), ("B5", "2024"), ("C5", "6"),
+    ]);
+    let id = wb.sheets[0].id;
+    let show = |wb: &Workbook, e: &Engine, id| -> Vec<String> {
+        let s = wb.sheet(id).unwrap();
+        let u = s.used().unwrap();
+        (0..=u.row).map(|r| (0..=u.col).map(|c| ops::shown(wb, e, s, Pos::new(r, c))).collect::<Vec<_>>().join("|")).collect()
+    };
+    let range = Range::new(at("A1"), at("C5"));
+    let mut o = ops::Summary { source: id, range, header: true, by: vec![0, 1], across: None, values: vec![(2, Sum), (2, Average)], size: (0, 0) };
+    let new = ops::summarize(&mut wb, &e, &o).unwrap();
+    assert_eq!(show(&wb, &e, new), [
+        "City|Year|Sum of Sales|Average of Sales", "Oslo|2024|4|4", "Oslo total||4|4", "Rome|2024|26|13", "|2025|10|10",
+        "Rome total||36|12", "Total||40|10",
+    ]);
+    // Changed and added rows count after an update. Cells beside it stay.
+    let old = wb.clone();
+    let s = wb.sheet_mut(id).unwrap();
+    for (p, t) in [("C2", "11"), ("A6", "Bern"), ("B6", "2023"), ("C6", "1")] {
+        ops::enter(s, at(p), t).unwrap();
+    }
+    ops::enter(wb.sheet_mut(new).unwrap(), at("F1"), "note").unwrap();
+    e.sync(&old, &wb);
+    assert_eq!(ops::update_summaries(&mut wb, &e).unwrap(), 1);
+    let now = show(&wb, &e, new);
+    assert_eq!((now.len(), &now[1][..], &now[6][..], &now[8][..]), (9, "Bern|2023|1|1||", "|2025|11|11||", "Total||42|8.4||"));
+    assert!(now[0].ends_with("|note"));
+    // Fewer rows leave nothing behind.
+    o.by = vec![1];
+    o.values.pop();
+    ops::update_summary(&mut wb, &e, new, &o).unwrap();
+    assert_eq!(show(&wb, &e, new), ["Year|Sum of Sales||||note", "2023|1||||", "2024|30||||", "2025|11||||", "Total|42||||"]);
+    // Two values for every column.
+    (o.across, o.values) = (Some(0), vec![(2, Sum), (2, Count)]);
+    assert!(ops::update_summary(&mut wb, &e, new, &o).unwrap_err().contains("F1"));
+    ops::clear(wb.sheet_mut(new).unwrap(), Range::cell(at("F1")), true, true);
+    ops::update_summary(&mut wb, &e, new, &o).unwrap();
+    assert_eq!(show(&wb, &e, new)[0], "Year|Bern: Sum of Sales|Bern: Count of Sales|Oslo: Sum of Sales|Oslo: Count of Sales|Rome: Sum of Sales|Rome: Count of Sales|Total: Sum of Sales|Total: Count of Sales");
+    // It is saved with the file.
+    let back = hexagrid::io::from_json(&hexagrid::io::to_json(&wb).unwrap()).unwrap();
+    assert_eq!(back.sheet(new).unwrap().summary, wb.sheet(new).unwrap().summary);
+    // It follows its table, and lets go when a column it needs is deleted.
+    let shift = |axis, at, count| ops::Shift { axis, at, count };
+    ops::shift_lines(&mut wb, id, shift(ops::Axis::Col, 0, 1)).unwrap();
+    let o = wb.sheet(new).unwrap().summary.clone().unwrap();
+    assert_eq!((o.by[0], o.across, o.range.start), (2, Some(1), at("B1")));
+    ops::shift_lines(&mut wb, id, shift(ops::Axis::Col, 3, -1)).unwrap();
+    assert!(wb.sheet(new).unwrap().summary.is_none());
 }
 
 #[test]

@@ -27,7 +27,7 @@ The program is `target/release/hexagrid` (`hexagrid.exe` on Windows).
 - **Entry**: click or use the arrow keys to insert references, coloured references, function completion, argument help,
   F4 for absolute references, fill handle, Alt+Enter for a new line.
 - **Format**: fonts, colours, borders, alignment, wrapping, merged cells, number formats, conditional formatting.
-- **Data**: sort, filter, summary tables, goal seek (the number that makes a formula give a result), find and replace, validation lists, duplicate removal, names, notes.
+- **Data**: sort, filter, summary tables (pivot tables: up to four levels of rows, columns and several values, updated with one click), goal seek (the number that makes a formula give a result), find and replace, validation lists, duplicate removal, names, notes.
 - **Charts**: column, stacked column, bar, line, area, scatter, pie, doughnut.
 - **Files**: its own `.hexagrid` (older versions: `.hexa`), `.xlsx`, `.csv`, `.tsv`. Exports `.html`. Prints through the browser.
 - **Graphics**: drawn on the GPU with Vulkan on Windows and Linux (DirectX 12 as the backup on Windows) and Metal on
@@ -40,7 +40,7 @@ Press F1 for the keyboard shortcuts.
 
 ## Limits
 
-- Macros, pivot tables, pictures, and references to Excel tables such as `Table1[Qty]` are not supported. HexaGrid
+- Macros, pivot tables in Excel files, pictures, and references to Excel tables such as `Table1[Qty]` are not supported. HexaGrid
   lists what it cannot keep when it opens such a file, and asks before it saves over it.
 - CSV and TSV files hold only the values of one sheet.
 

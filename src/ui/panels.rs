@@ -196,8 +196,13 @@ pub fn menu(app: &mut App, ui: &mut Ui) {
             if ui.add(Button::new("Filter").selected(on).shortcut_text(theme::keys("Ctrl+Shift+L"))).clicked() {
                 app.toggle_filter();
             }
-            if ui.button("Summary table…").clicked() {
+            let change = app.sheet().summary.is_some();
+            if ui.button(if change { "Change summary…" } else { "Summary table…" }).clicked() {
                 dialogs::open_summary(app);
+            }
+            let any = app.wb.sheets.iter().any(|s| s.summary.is_some());
+            if ui.add_enabled(any, Button::new("Update summaries")).clicked() {
+                app.update_summaries();
             }
             if ui.button("Goal seek…").on_hover_text("Finds the number that makes a formula give a result").clicked() {
                 dialogs::open_goal(app);

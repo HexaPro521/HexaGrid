@@ -29,7 +29,7 @@ pub enum Dialog {
         saving: bool,
     },
     Help,
-    Summary(ops::Summary),
+    Summary { o: ops::Summary, change: bool },
     Goal { goal: String, want: String, change: String, note: String },
     Functions {
         query: String,
@@ -167,6 +167,10 @@ pub fn open_goal(app: &mut App) {
 }
 
 pub fn open_summary(app: &mut App) {
+    if let Some(o) = &app.sheet().summary {
+        app.dialog = Dialog::Summary { o: (**o).clone(), change: true };
+        return;
+    }
     let (range, header) = app.table();
     if range.rows() < 2 || range.cols() < 2 {
         return app.say("Select a table with titles and at least two columns first.");
@@ -177,7 +181,8 @@ pub fn open_summary(app: &mut App) {
     let value = (range.start.col..=range.end.col).rev().find(number);
     let how = if value.is_some() { ops::Total::Sum } else { ops::Total::Count };
     let value = value.unwrap_or(range.end.col);
-    app.dialog = Dialog::Summary(ops::Summary { range, header, by: range.start.col, across: None, value, how });
+    let o = ops::Summary { source: app.active, range, header, by: vec![range.start.col], across: None, values: vec![(value, how)], size: (0, 0) };
+    app.dialog = Dialog::Summary { o, change: false };
 }
 
 pub fn open_chart(app: &mut App, id: u64) {
@@ -817,53 +822,96 @@ fn content(app: &mut App, ui: &mut Ui, d: &mut Dialog) -> After {
                 None => {}
             }
         }
-        Dialog::Summary(o) => {
+        Dialog::Summary { o, change } => {
             title(ui, &format!("Summary of {}", o.range.name()));
             ui.checkbox(&mut o.header, "The first row has titles");
+            let Some(source) = app.wb.sheet(o.source) else { return Close };
             let names: Vec<(u32, String)> = (o.range.start.col..=o.range.end.col)
                 .map(|c| {
-                    let t = ops::shown(&app.wb, &app.eng, app.sheet(), Pos::new(o.range.start.row, c));
+                    let t = ops::shown(&app.wb, &app.eng, source, Pos::new(o.range.start.row, c));
                     (c, if o.header && !t.is_empty() { t } else { format!("Column {}", col_name(c)) })
                 })
                 .collect();
             let name = |c: u32| names.iter().find(|n| n.0 == c).map(|n| n.1.clone()).unwrap_or_default();
+            const MOST: usize = ops::Summary::MOST;
+            // Smaller fields on a phone.
+            let (wide, how_wide, half) = if hexa_ui::narrow(ui) { (150.0, 68.0, 76.0) } else { (200.0, 84.0, 108.0) };
             egui::Grid::new("summary").num_columns(2).spacing([12.0, 8.0]).show(ui, |ui| {
-                ui.label("A row for each");
-                ComboBox::from_id_salt("by").selected_text(name(o.by)).width(200.0).show_ui(ui, |ui| {
-                    for (c, n) in &names {
-                        ui.selectable_value(&mut o.by, *c, n);
-                    }
-                }).response.named("Rows");
+                let mut gone = None;
+                for i in 0..o.by.len() {
+                    ui.label(if i == 0 { "A row for each" } else { "and in it each" });
+                    ui.horizontal(|ui| {
+                        ComboBox::from_id_salt(("by", i)).selected_text(name(o.by[i])).width(wide).truncate().show_ui(ui, |ui| {
+                            for (c, n) in &names {
+                                ui.selectable_value(&mut o.by[i], *c, n);
+                            }
+                        }).response.named("Rows");
+                        if o.by.len() > 1 && ui.button("Remove").clicked() {
+                            gone = Some(i);
+                        }
+                    });
+                    ui.end_row();
+                }
+                if let Some(i) = gone.take() {
+                    o.by.remove(i);
+                }
+                ui.label("");
+                let free = names.iter().find(|n| !o.by.contains(&n.0) && o.across != Some(n.0) && !o.values.iter().any(|v| v.0 == n.0));
+                if ui.add_enabled(o.by.len() < MOST && names.len() > o.by.len(), Button::new("Add rows")).clicked() {
+                    let other = || names.iter().find(|n| !o.by.contains(&n.0));
+                    o.by.push(free.or_else(other).map_or(o.by[0], |n| n.0));
+                }
                 ui.end_row();
                 ui.label("A column for each");
-                ComboBox::from_id_salt("across").selected_text(o.across.map_or("(none)".into(), name)).width(200.0).show_ui(ui, |ui| {
+                ComboBox::from_id_salt("across").selected_text(o.across.map_or("(none)".into(), name)).width(wide).truncate().show_ui(ui, |ui| {
                     ui.selectable_value(&mut o.across, None, "(none)");
                     for (c, n) in &names {
                         ui.selectable_value(&mut o.across, Some(*c), n);
                     }
                 }).response.named("Columns");
                 ui.end_row();
-                ui.label("Show the");
-                ui.horizontal(|ui| {
-                    let how = ops::Total::ALL.iter().find(|t| t.0 == o.how).map_or("", |t| t.1);
-                    ComboBox::from_id_salt("how").selected_text(how).width(90.0).show_ui(ui, |ui| {
-                        for (t, n) in ops::Total::ALL {
-                            ui.selectable_value(&mut o.how, t, n);
+                for i in 0..o.values.len() {
+                    ui.label(if i == 0 { "Show the" } else { "and the" });
+                    ui.horizontal(|ui| {
+                        let (col, how) = &mut o.values[i];
+                        let text = ops::Total::ALL.iter().find(|t| t.0 == *how).map_or("", |t| t.1);
+                        ComboBox::from_id_salt(("how", i)).selected_text(text).width(how_wide).show_ui(ui, |ui| {
+                            for (t, n) in ops::Total::ALL {
+                                ui.selectable_value(how, t, n);
+                            }
+                        }).response.named("Calculation");
+                        ComboBox::from_id_salt(("value", i)).selected_text(name(*col)).width(half).truncate().show_ui(ui, |ui| {
+                            for (c, n) in &names {
+                                ui.selectable_value(col, *c, n);
+                            }
+                        }).response.named("Values");
+                        if o.values.len() > 1 && ui.button("Remove").clicked() {
+                            gone = Some(i);
                         }
-                    }).response.named("Calculation");
-                    ui.label("of");
-                    ComboBox::from_id_salt("value").selected_text(name(o.value)).width(130.0).show_ui(ui, |ui| {
-                        for (c, n) in &names {
-                            ui.selectable_value(&mut o.value, *c, n);
-                        }
-                    }).response.named("Values");
-                });
+                    });
+                    ui.end_row();
+                }
+                if let Some(i) = gone {
+                    o.values.remove(i);
+                }
+                ui.label("");
+                if ui.add_enabled(o.values.len() < MOST, Button::new("Add values")).clicked() {
+                    let last = o.values[o.values.len() - 1];
+                    // The same numbers in another way.
+                    let how = ops::Total::ALL.iter().map(|t| t.0).find(|t| !o.values.contains(&(last.0, *t)));
+                    o.values.push((last.0, how.unwrap_or(last.1)));
+                }
                 ui.end_row();
             });
-            ui.label(RichText::new("It goes on a new sheet. Make a new one after changing the table.").color(th.muted));
-            match buttons(ui, "Create", true) {
+            let hint = if *change {
+                "Data > Update summaries makes it again after the table has changed."
+            } else {
+                "It goes on a new sheet. Data > Update summaries makes it again after the table has changed."
+            };
+            ui.label(RichText::new(hint).color(th.muted));
+            match buttons(ui, if *change { "Change" } else { "Create" }, true) {
                 Some(true) => {
-                    app.summarize(o);
+                    app.summarize(o, *change);
                     return Close;
                 }
                 Some(false) => return Close,

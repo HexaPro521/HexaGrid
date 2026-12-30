@@ -448,6 +448,8 @@ pub struct Sheet {
     pub validations: Vec<Validation>,
     pub gridlines: bool,
     pub tab_color: Option<Rgb>,
+    /// What the summary table on this sheet was made from.
+    pub summary: Option<Arc<crate::ops::Summary>>,
 }
 
 impl Sheet {
@@ -472,6 +474,7 @@ impl Sheet {
             validations: vec![],
             gridlines: true,
             tab_color: None,
+            summary: None,
         }
     }
 
