@@ -65,6 +65,14 @@ pub fn menu(app: &mut App, ui: &mut Ui) {
             if item(ui, "Save as…", "Ctrl+Shift+S") {
                 app.save_as();
             }
+            ui.menu_button("Separator in CSV files", |ui| {
+                for (s, name) in crate::io::SEPARATORS {
+                    if ui.radio(app.separator() == s, name).clicked() {
+                        app.set_separator(s);
+                        app.say(format!("CSV files are saved with this between the values: {}", name.to_lowercase()));
+                    }
+                }
+            });
             if item(ui, "Print…", "Ctrl+P") {
                 let ctx = ui.ctx().clone();
                 app.print(&ctx);

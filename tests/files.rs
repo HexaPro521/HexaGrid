@@ -202,7 +202,7 @@ fn xlsx_round_trip() {
     let wb = rich();
     let dir = tempdir("xlsx");
     let path = dir.join("book.xlsx");
-    io::save(&path, &wb, &Engine::new(&wb), 1).unwrap();
+    io::save(&path, &wb, &Engine::new(&wb), 1, b',').unwrap();
 
     // New functions need their prefixes, or Excel shows #NAME?.
     let mut z = zip::ZipArchive::new(std::fs::File::open(&path).unwrap()).unwrap();
@@ -248,7 +248,7 @@ fn csv_files() {
     assert_eq!(val(&wb, "C3"), "1234");
     let dir = tempdir("csv");
     let p = dir.join("x.csv");
-    io::save(&p, &wb, &Engine::new(&wb), 1).unwrap();
+    io::save(&p, &wb, &Engine::new(&wb), 1, b',').unwrap();
     let back = io::load(&p).unwrap().wb;
     assert_eq!((val(&back, "A2"), val(&back, "C2"), val(&back, "C3")), ("007".into(), "two\nlines".into(), "1234".into()));
     assert_eq!(io::decode(b"caf\xe9 \x80"), "café €");

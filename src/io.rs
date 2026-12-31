@@ -18,6 +18,8 @@ pub struct Loaded {
     pub wb: Workbook,
     /// Content of the file that this program cannot keep.
     pub warnings: Vec<String>,
+    /// What stood between the values of a `.csv` file.
+    pub separator: Option<u8>,
 }
 
 pub fn extension(p: &Path) -> String {
@@ -32,13 +34,17 @@ pub fn load(path: &Path) -> Result<Loaded, String> {
 pub fn read(path: &Path, bytes: &[u8]) -> Result<Loaded, String> {
     let mut l = match extension(path).as_str() {
         "xlsx" | "xlsm" | "xltx" | "xltm" => xlsx_read::read(bytes)?,
-        EXT | "hexa" => Loaded { wb: from_json(bytes)?, warnings: vec![] },
+        EXT | "hexa" => Loaded { wb: from_json(bytes)?, warnings: vec![], separator: None },
         "xls" | "xlsb" | "ods" => {
             return Err("This file format is not supported. Save the file as .xlsx or .csv first.".into());
         }
         ext => {
             let name = path.file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or_default();
-            Loaded { wb: from_csv(&decode(bytes), ext == "tsv" || ext == "tab", &name), warnings: vec![] }
+            let text = decode(bytes);
+            let tsv = ext == "tsv" || ext == "tab";
+            // Only a real one counts: a single column says nothing.
+            let separator = (ext == "csv").then(|| sniff_delimiter(&text)).filter(|d| text.contains(*d as char));
+            Loaded { wb: from_csv(&text, tsv, &name), warnings: vec![], separator }
         }
     };
     if l.wb.sheets.is_empty() {
@@ -48,16 +54,19 @@ pub fn read(path: &Path, bytes: &[u8]) -> Result<Loaded, String> {
 }
 
 /// Writes to a temporary file first, so a failure never damages the old file.
-pub fn save(path: &Path, wb: &Workbook, eng: &Engine, active: SheetId) -> Result<(), String> {
-    write_atomic(path, &encode(path, wb, eng, active)?)
+pub fn save(path: &Path, wb: &Workbook, eng: &Engine, active: SheetId, csv: u8) -> Result<(), String> {
+    write_atomic(path, &encode(path, wb, eng, active, csv)?)
 }
 
-/// The content of a file. The name decides the format.
-pub fn encode(path: &Path, wb: &Workbook, eng: &Engine, active: SheetId) -> Result<Vec<u8>, String> {
+/// What can stand between the values in a `.csv` file.
+pub const SEPARATORS: [(u8, &str); 4] = [(b',', "Comma"), (b';', "Semicolon"), (b'|', "Vertical bar"), (b'\t', "Tab")];
+
+/// The content of a file. The name decides the format; `csv` stands between the values of a `.csv` file.
+pub fn encode(path: &Path, wb: &Workbook, eng: &Engine, active: SheetId, csv: u8) -> Result<Vec<u8>, String> {
     Ok(match extension(path).as_str() {
         "xlsx" => xlsx_write::write(wb, eng, active)?,
         EXT | "hexa" => to_json(wb)?,
-        "csv" => to_csv(wb, eng, active, b',')?,
+        "csv" => to_csv(wb, eng, active, csv)?,
         "tsv" | "tab" | "txt" => to_csv(wb, eng, active, b'\t')?,
         "html" | "htm" => to_html(wb, eng, active, false).into_bytes(),
         e => return Err(format!("Cannot save files of type \".{e}\".")),

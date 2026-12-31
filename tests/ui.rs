@@ -538,7 +538,7 @@ fn saved_showcase() {
     a.on_sheet(|s| s.validations.push(Validation { range: range("A2:A5"), kind: ValidKind::List(vec!["North".into(), "South".into()]) }));
     a.define_name("SALES", "Sheet1!$B$2:$D$5");
     a.on_sheet(|s| ops::enter_lenient(s, pos("G1"), "=SUM(SALES)"));
-    hexagrid::io::save(&p, &a.wb, &a.eng, a.active).unwrap();
+    hexagrid::io::save(&p, &a.wb, &a.eng, a.active, b',').unwrap();
     let l = hexagrid::io::load(&p).unwrap();
     assert!(l.warnings.is_empty(), "{:?}", l.warnings);
     assert_eq!(l.wb.sheets[0].charts.len(), 2);
@@ -787,4 +787,25 @@ fn goal_seek_finds_the_number() {
     assert_eq!((text(&mut h, "A1"), text(&mut h, "A2")), ("5".into(), "26".into()));
     key(&mut h, CTRL, Key::Z);
     assert_eq!(text(&mut h, "A1"), "3");
+}
+
+#[test]
+fn csv_files_keep_their_separator() {
+    let mut h = start(true);
+    let d = std::env::temp_dir().join(format!("hexagrid-sep-{}", std::process::id()));
+    std::fs::create_dir_all(&d).unwrap();
+    let (a, b) = (d.join("a.csv"), d.join("b.csv"));
+    std::fs::write(&a, "Name;Text\nx;1,2\n").unwrap();
+    app(&mut h).open(&a);
+    assert!(app(&mut h).save_to(&a));
+    assert_eq!(std::fs::read_to_string(&a).unwrap(), "\u{feff}Name;Text\r\nx;1,2\r\n");
+    // Another choice counts for this file and for new ones.
+    app(&mut h).set_separator(b'|');
+    assert!(app(&mut h).save_to(&a));
+    assert!(std::fs::read_to_string(&a).unwrap().contains("Name|Text"));
+    app(&mut h).load_book(Workbook::default(), None, vec![]);
+    app(&mut h).paste_text("a\tb\n");
+    assert!(app(&mut h).save_to(&b));
+    assert_eq!(std::fs::read_to_string(&b).unwrap(), "\u{feff}a|b\r\n");
+    let _ = std::fs::remove_dir_all(d);
 }

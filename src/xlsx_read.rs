@@ -426,7 +426,7 @@ pub fn read(bytes: &[u8]) -> Result<Loaded, String> {
             }
         }
     }
-    Ok(Loaded { wb, warnings: warn.into_iter().map(String::from).collect() })
+    Ok(Loaded { wb, warnings: warn.into_iter().map(String::from).collect(), separator: None })
 }
 
 fn sheet(

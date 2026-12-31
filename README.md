@@ -42,6 +42,7 @@ Press F1 for the keyboard shortcuts.
 
 - Macros, pivot tables in Excel files, pictures, and references to Excel tables such as `Table1[Qty]` are not supported. HexaGrid
   lists what it cannot keep when it opens such a file, and asks before it saves over it.
+- CSV files keep the separator they had. **File > Separator in CSV files** changes it.
 - CSV and TSV files hold only the values of one sheet.
 
 ## Tests

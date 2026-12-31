@@ -70,11 +70,13 @@ pub struct Settings {
     pub motion: Option<bool>,
     /// None follows Windows.
     pub dark: Option<bool>,
+    /// What stands between the values of new `.csv` files.
+    pub separator: u8,
 }
 
 impl Default for Settings {
     fn default() -> Self {
-        Settings { recent: vec![], motion: None, dark: Some(true) }
+        Settings { recent: vec![], motion: None, dark: Some(true), separator: b',' }
     }
 }
 
@@ -139,6 +141,8 @@ pub struct App {
     pub fit_rows: Vec<(SheetId, u32, u32)>,
     pub page_rows: u32,
     pub settings: Settings,
+    /// Of the `.csv` file that is open.
+    separator: Option<u8>,
     pub data_dir: Option<PathBuf>,
     pub recovery: Option<Recovery>,
     pub quit: bool,
@@ -214,6 +218,7 @@ impl App {
             fit_rows: vec![],
             page_rows: 20,
             settings,
+            separator: None,
             recovery,
             data_dir,
             quit: false,
@@ -1120,6 +1125,7 @@ impl App {
     }
 
     pub fn load_book(&mut self, wb: Workbook, path: Option<PathBuf>, lossy: Vec<String>) {
+        self.separator = None;
         self.eng = Engine::new(&wb);
         self.active = wb.sheets[0].id;
         self.wb = wb;
@@ -1151,7 +1157,9 @@ impl App {
                 let warn = l.warnings.clone();
                 // Macro and template files are never overwritten; they save as a new file.
                 let keep = matches!(io::extension(p).as_str(), "xlsx" | io::EXT | "hexa" | "csv" | "tsv" | "tab" | "txt");
+                let separator = l.separator;
                 self.load_book(l.wb, keep.then(|| p.to_path_buf()), l.warnings);
+                self.separator = separator;
                 self.remember(p);
                 if !warn.is_empty() {
                     self.dialog = Dialog::Lossy { items: warn, saving: false };
@@ -1191,6 +1199,15 @@ impl App {
             let _ = std::fs::create_dir_all(d);
             let _ = io::write_atomic(&d.join("settings.json"), &b);
         }
+    }
+
+    /// What stands between the values of a `.csv` file: as in the file that is open, or else as chosen.
+    pub fn separator(&self) -> u8 {
+        self.separator.unwrap_or(self.settings.separator)
+    }
+    pub fn set_separator(&mut self, s: u8) {
+        self.settings.separator = s;
+        self.separator = None;
     }
 
     /// Returns true when the workbook is on disk.
@@ -1240,9 +1257,9 @@ impl App {
 
     pub fn save_to(&mut self, p: &Path) -> bool {
         #[cfg(target_arch = "wasm32")]
-        let saved = io::encode(p, &self.wb, &self.eng, self.active).map(|b| super::web::save_file(p, &b));
+        let saved = io::encode(p, &self.wb, &self.eng, self.active, self.separator()).map(|b| super::web::save_file(p, &b));
         #[cfg(not(target_arch = "wasm32"))]
-        let saved = io::save(p, &self.wb, &self.eng, self.active);
+        let saved = io::save(p, &self.wb, &self.eng, self.active, self.separator());
         if let Err(e) = saved {
             self.error(e);
             return false;
