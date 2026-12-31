@@ -83,6 +83,8 @@ impl Default for Settings {
 #[derive(Clone, Debug, PartialEq)]
 pub enum Next {
     New,
+    /// One of the finished sheets.
+    Template(usize),
     Open(Option<PathBuf>),
     Quit,
 }
@@ -934,6 +936,16 @@ impl App {
         }
     }
 
+    pub fn split(&mut self, r: Range, at: &str) -> bool {
+        let id = self.active;
+        let done = self.change(|wb, eng| ops::split_column(wb, eng, id, r, at));
+        if let Some(r) = done {
+            self.select_range(r);
+            self.say(&format!("Split into {} columns.", r.cols()));
+        }
+        done.is_some()
+    }
+
     /// Makes a summary, or makes the one on this sheet differently.
     pub fn summarize(&mut self, o: &ops::Summary, change: bool) {
         let id = self.active;
@@ -1105,6 +1117,7 @@ impl App {
     pub fn proceed(&mut self, next: Next) {
         match next {
             Next::New => self.load_book(Workbook::default(), None, vec![]),
+            Next::Template(i) => self.load_book(crate::templates::ALL[i].1(), None, vec![]),
             Next::Open(Some(p)) => self.open(&p),
             #[cfg(target_arch = "wasm32")]
             Next::Open(None) => self.pick = true,

@@ -1253,6 +1253,48 @@ pub fn apply_filter(wb: &mut Workbook, eng: &Engine, id: SheetId) {
 }
 
 /// Removes repeated rows and returns how many were removed.
+/// The pieces of the texts in the first column of `r`. Numbers and dates stay whole.
+fn pieces(wb: &Workbook, eng: &Engine, s: &Sheet, r: Range, at: &str) -> Vec<(u32, Vec<String>)> {
+    let Some(r) = s.clip(r).filter(|_| !at.is_empty()) else { return vec![] };
+    (r.start.row..=r.end.row)
+        .filter_map(|row| match eng.value_in(wb, s, Pos::new(row, r.start.col)) {
+            // Several spaces in a row are one.
+            Value::Text(t) if at == " " => Some((row, t.split_whitespace().map(String::from).collect())),
+            Value::Text(t) => Some((row, t.split(at).map(|x| x.trim().to_string()).collect())),
+            _ => None,
+        })
+        .filter(|x: &(u32, Vec<String>)| x.1.len() > 1)
+        .collect()
+}
+/// How the first texts would come apart, and into how many columns all of them.
+pub fn split_preview(wb: &Workbook, eng: &Engine, s: &Sheet, r: Range, at: &str) -> (Vec<Vec<String>>, usize) {
+    let all = pieces(wb, eng, s, r, at);
+    (all.iter().take(3).map(|x| x.1.clone()).collect(), all.iter().map(|x| x.1.len()).max().unwrap_or(0))
+}
+/// Splits the texts of a column. What stands to the right moves aside. Returns the cells that were filled.
+pub fn split_column(wb: &mut Workbook, eng: &Engine, id: SheetId, r: Range, at: &str) -> Result<Range, String> {
+    let s = wb.sheet(id).ok_or("")?;
+    let all = pieces(wb, eng, s, r, at);
+    let wide = all.iter().map(|x| x.1.len()).max().ok_or("No text in this column has this sign in it.")? as u32;
+    if wide > 200 {
+        return Err("This would make more than 200 columns.".into());
+    }
+    let col = r.start.col;
+    let (first, last) = (all[0].0, all[all.len() - 1].0);
+    let right = Pos::new(first, col).offset(0, wide as i64 - 1).ok_or("There is no room to the right.")?;
+    let area = Range { start: Pos::new(first, col + 1), end: Pos::new(last, right.col) };
+    if s.cells_in(area).any(|(_, c)| c.content != Content::Empty) {
+        shift_lines(wb, id, Shift { axis: Axis::Col, at: col + 1, count: wide as i64 - 1 })?;
+    }
+    let s = wb.sheet_mut(id).ok_or("")?;
+    for (row, parts) in all {
+        for (i, t) in parts.iter().enumerate() {
+            enter_lenient(s, Pos::new(row, col + i as u32), t);
+        }
+    }
+    Ok(Range { start: Pos::new(first, col), end: Pos::new(last, right.col) })
+}
+
 pub fn remove_duplicates(wb: &mut Workbook, eng: &Engine, id: SheetId, r: Range, header: bool) -> usize {
     let Some(s) = wb.sheet(id) else { return 0 };
     let Some(r) = s.clip(r) else { return 0 };

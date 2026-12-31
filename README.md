@@ -27,7 +27,8 @@ The program is `target/release/hexagrid` (`hexagrid.exe` on Windows).
 - **Entry**: click or use the arrow keys to insert references, coloured references, function completion, argument help,
   F4 for absolute references, fill handle, Alt+Enter for a new line.
 - **Format**: fonts, colours, borders, alignment, wrapping, merged cells, number formats, conditional formatting.
-- **Data**: sort, filter, summary tables (pivot tables: up to four levels of rows, columns and several values, updated with one click), goal seek (the number that makes a formula give a result), find and replace, validation lists, duplicate removal, names, notes.
+- **Data**: sort, filter, summary tables (pivot tables: up to four levels of rows, columns and several values, updated with one click), goal seek (the number that makes a formula give a result), find and replace, validation lists, duplicate removal, a column split into several, names, notes.
+- **Finished sheets** to start with: a budget, an invoice, grades and a year calendar. File > New from.
 - **Charts**: column, stacked column, bar, line, area, scatter, pie, doughnut. Tiny ones inside a cell with
   `=SPARKLINE(A1:F1, "column")`, which Excel files keep.
 - **Files**: its own `.hexagrid` (older versions: `.hexa`), `.xlsx`, `.csv`, `.tsv`. Exports `.html`. Prints through the browser.
@@ -82,6 +83,7 @@ Set `WGPU_BACKEND` to `vulkan`, `dx12`, `metal` or `gl` to compare them. The sam
 |---|---|
 | `src/model.rs` | Workbook, sheets, cells, styles |
 | `src/formula.rs`, `engine.rs`, `functions.rs`, `scalar.rs` | Parser, recalculation, functions |
+| `src/templates.rs` | The finished sheets |
 | `src/ops.rs` | Edits: insert, paste, fill, sort, filter, replace |
 | `src/numfmt.rs`, `cond.rs` | Number formats, conditional formats |
 | `src/io.rs`, `xlsx_read.rs`, `xlsx_write.rs` | Files |

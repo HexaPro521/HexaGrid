@@ -37,6 +37,13 @@ pub fn menu(app: &mut App, ui: &mut Ui) {
             if item(ui, "New", "Ctrl+N") {
                 app.guard(Next::New);
             }
+            ui.menu_button("New from", |ui| {
+                for (i, (n, _)) in crate::templates::ALL.iter().enumerate() {
+                    if ui.button(*n).clicked() {
+                        app.guard(Next::Template(i));
+                    }
+                }
+            });
             if item(ui, "Open…", "Ctrl+O") {
                 app.guard(Next::Open(None));
             }
@@ -217,6 +224,9 @@ pub fn menu(app: &mut App, ui: &mut Ui) {
             }
             if ui.button("Data validation…").clicked() {
                 dialogs::open_valid(app);
+            }
+            if ui.button("Split a column…").on_hover_text("Such as first and last names, or a date and a time").clicked() {
+                dialogs::open_split(app);
             }
             if ui.button("Remove duplicate rows").clicked() {
                 app.dedupe();

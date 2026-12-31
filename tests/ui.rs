@@ -587,7 +587,8 @@ fn every_dialog_opens() {
     showcase(&mut h);
     go(&mut h, "B3");
     type Open = fn(&mut App);
-    let list: [(&str, Open); 12] = [
+    let list: [(&str, Open); 13] = [
+        ("split", dialogs::open_split),
         ("functions", dialogs::open_functions),
         ("format", dialogs::open_format),
         ("sort", dialogs::open_sort),
@@ -835,4 +836,46 @@ fn tiny_charts_are_drawn_in_cells() {
     let one = |a: &App, p: &str| hexagrid::spark::of(&a.wb, &a.eng, &a.wb.sheets[0], pos(p));
     assert_eq!(one(a, "I3").unwrap(), (vec![2.0, -3.0, 4.0, -1.0, 5.0, 6.0], hexagrid::spark::Kind::Column));
     assert!(one(a, "A1").is_none() && one(a, "Z9").is_none());
+}
+
+#[test]
+fn a_column_is_split() {
+    let mut h = start(false);
+    put(&mut h, &[("A1", "Name"), ("B1", "Age"), ("A2", "Ann  Lee"), ("B2", "30"), ("A3", "Bo van Dyke"), ("B3", "=B2+1"), ("A4", "12"), ("D1", "=SUM(B2:B3)")]);
+    go(&mut h, "A2");
+    dialogs::open_split(app(&mut h));
+    h.run_steps(3);
+    shot(&mut h, "split");
+    h.get_by_label("Makes 3 columns. What stands to the right moves aside if needed.");
+    h.get_by_label("Split").click();
+    h.run_steps(3);
+    let all = ["A2", "B2", "C2", "A3", "B3", "C3", "A4", "D2", "D3", "F1"].map(|c| text(&mut h, c));
+    assert_eq!(all, ["Ann", "Lee", "", "Bo", "van", "Dyke", "12", "30", "31", "61"]);
+    key(&mut h, CTRL, Key::Z);
+    h.run_steps(2);
+    assert_eq!((text(&mut h, "A3"), text(&mut h, "B3")), ("Bo van Dyke".into(), "31".into()));
+    let id = app(&mut h).active;
+    assert!(app(&mut h).change(|wb, e| ops::split_column(wb, e, id, range("A2:A3"), "#")).is_none());
+}
+
+/// Every finished sheet opens without an error in a cell, and is the same after saving.
+#[test]
+fn finished_sheets() {
+    let mut h = start(false);
+    for (i, (name, _)) in hexagrid::templates::ALL.iter().enumerate() {
+        app(&mut h).guard(hexagrid::ui::app::Next::Template(i));
+        h.run_steps(3);
+        shot(&mut h, &format!("template_{i}"));
+        let a = app(&mut h);
+        assert!(!a.dirty(), "{name}");
+        for p in a.sheet().cells.keys() {
+            assert!(!matches!(a.eng.value(&a.wb, a.active, *p), Value::Err(_)), "{name} {}", p.name());
+        }
+    }
+    app(&mut h).guard(hexagrid::ui::app::Next::Template(0));
+    assert_eq!(text(&mut h, "B20"), "380.00");
+    app(&mut h).guard(hexagrid::ui::app::Next::Template(1));
+    assert_eq!(text(&mut h, "D27"), "264.00");
+    app(&mut h).guard(hexagrid::ui::app::Next::Template(2));
+    assert_eq!((text(&mut h, "F5"), text(&mut h, "G5")), ("84.6".into(), "B".into()));
 }

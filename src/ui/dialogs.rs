@@ -30,6 +30,8 @@ pub enum Dialog {
     },
     Help,
     Summary { o: ops::Summary, change: bool },
+    /// The column, and where to split it.
+    Split { range: Range, at: String },
     Goal { goal: String, want: String, change: String, note: String },
     Functions {
         query: String,
@@ -160,6 +162,17 @@ pub fn open_sort(app: &mut App) {
     }
     let c = app.cursor().col.clamp(range.start.col, range.end.col);
     app.dialog = Dialog::Sort { range, header, keys: vec![(c, false)] };
+}
+
+pub fn open_split(app: &mut App) {
+    let r = app.range();
+    // One cell means its whole table.
+    let r = if r.is_cell() { app.table().0 } else { r };
+    let c = app.cursor().col;
+    let range = Range { start: Pos::new(r.start.row, c), end: Pos::new(r.end.row, c) };
+    let parts = |t: &str| ops::split_preview(&app.wb, &app.eng, app.sheet(), range, t).1;
+    let at = [";", ",", "|", "/", " "].into_iter().find(|t| parts(t) > 1).unwrap_or(",");
+    app.dialog = Dialog::Split { range, at: at.into() };
 }
 
 pub fn open_goal(app: &mut App) {
@@ -781,6 +794,38 @@ fn content(app: &mut App, ui: &mut Ui, d: &mut Dialog) -> After {
                     app.sort_by(*range, *header, keys);
                     return Close;
                 }
+                Some(false) => return Close,
+                None => {}
+            }
+        }
+        Dialog::Split { range, at } => {
+            title(ui, &format!("Split {}", range.name()));
+            ui.set_width(hexa_ui::fit(ui.ctx(), 380.0));
+            ui.horizontal_wrapped(|ui| {
+                ui.label("At each");
+                for (t, n) in [(",", "Comma"), (";", "Semicolon"), (" ", "Space"), ("-", "Hyphen"), ("/", "Slash")] {
+                    if ui.selectable_label(at == t, n).clicked() {
+                        *at = t.into();
+                    }
+                }
+            });
+            ui.horizontal(|ui| {
+                ui.label("or at");
+                ui.add(TextEdit::singleline(at).hint_text("Any sign").desired_width(90.0).background_color(ui.visuals().widgets.inactive.bg_fill)).named("Sign to split at");
+            });
+            ui.add_space(8.0);
+            let (some, n) = ops::split_preview(&app.wb, &app.eng, app.sheet(), *range, at);
+            if n < 2 {
+                ui.label(RichText::new("No text in this column has this sign in it.").weak());
+            } else {
+                for row in some {
+                    ui.add(egui::Label::new(row.join("   |   ")).truncate());
+                }
+                ui.label(RichText::new(format!("Makes {n} columns. What stands to the right moves aside if needed.")).weak());
+            }
+            match buttons(ui, "Split", n > 1) {
+                Some(true) if app.split(*range, at) => return Close,
+                Some(true) => {}
                 Some(false) => return Close,
                 None => {}
             }
