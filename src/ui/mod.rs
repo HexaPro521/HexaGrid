@@ -4,6 +4,7 @@ pub mod app;
 pub mod charts;
 pub mod dialogs;
 pub mod editor;
+#[cfg(not(target_arch = "wasm32"))]
 pub mod gpu;
 pub mod grid;
 pub mod keys;

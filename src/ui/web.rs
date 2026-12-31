@@ -3,7 +3,7 @@
 
 use super::app::{App, Next};
 use super::dialogs::Dialog;
-use super::{Gui, gpu};
+use super::Gui;
 use eframe::egui::{Context, Event};
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -181,9 +181,7 @@ pub fn start() {
                 canvas,
                 eframe::WebOptions::default(),
                 Box::new(|cc| {
-                    if let Some(r) = &cc.wgpu_render_state {
-                        app.graphics = gpu::describe(&r.adapter.get_info());
-                    }
+                    app.graphics = "WebGL".into();
                     Ok(Box::new(Gui::new(&cc.egui_ctx, app)))
                 }),
             )
@@ -192,7 +190,7 @@ pub fn start() {
             Ok(()) => ready(),
             Err(e) => {
                 web_sys::console::error_1(&e);
-                failed("HexaGrid cannot draw here. It needs WebGPU or WebGL 2; turn on hardware acceleration in the browser's settings.");
+                failed("HexaGrid cannot draw here. It needs WebGL; turn on hardware acceleration in the browser's settings.");
             }
         }
     });
