@@ -154,6 +154,9 @@ fn build(wb: &Workbook, eng: &Engine, active: SheetId) -> Result<Vec<u8>, x::Xls
                     w.write_blank(r, k, &f)?;
                 }
                 Content::Value(v) => write_value(w, r, k, v, &f)?,
+                Content::Formula(x) if sparkline(w, wb, s, *p, x, eng)? => {
+                    w.write_blank(r, k, &f)?;
+                }
                 Content::Formula(x) => {
                     let v = eng.value_in(wb, s, *p);
                     let e = x::Formula::new(stored(x)).set_result(match &v {
@@ -220,6 +223,35 @@ fn build(wb: &Workbook, eng: &Engine, active: SheetId) -> Result<Vec<u8>, x::Xls
         out.define_name(n.as_str(), &format!("={}", f.text))?;
     }
     out.save_to_buffer()
+}
+
+/// Tiny charts are something else than formulas in Excel. False for what is none or cannot be one there.
+fn sparkline(w: &mut x::Worksheet, wb: &Workbook, s: &Sheet, p: Pos, f: &formula::Formula, eng: &Engine) -> Result<bool, x::XlsxError> {
+    use crate::spark::{self, Kind};
+    let Some(Expr::Ref(r)) = spark::args(f).map(|a| &a[0]) else { return Ok(false) };
+    let Some((_, kind)) = spark::of(wb, eng, s, p) else { return Ok(false) };
+    let g = r.range();
+    if g.start.row != g.end.row && g.start.col != g.end.col || g.end.row - g.start.row > 100_000 {
+        return Ok(false);
+    }
+    let sheet = r.sheet.as_deref().unwrap_or(&s.name);
+    let color = s.style(p).color.unwrap_or(crate::ui::theme::SPARK);
+    let mut k = x::Sparkline::new()
+        .set_range((sheet, g.start.row, g.start.col as u16, g.end.row, g.end.col as u16))
+        .set_sparkline_color(rgb(color))
+        .set_type(match kind {
+            Kind::Line => x::SparklineType::Line,
+            Kind::Column => x::SparklineType::Column,
+            Kind::WinLoss => x::SparklineType::WinLose,
+        });
+    if kind == Kind::Column {
+        // Columns start at zero, as they do here.
+        let (low, high) = spark::of(wb, eng, s, p).map_or((0.0, 0.0), |(n, _)| n.iter().fold((0.0f64, 0.0f64), |m, v| (m.0.min(*v), m.1.max(*v))));
+        k = if low == 0.0 { k.set_custom_min(0.0) } else { k };
+        k = if high == 0.0 && low < 0.0 { k.set_custom_max(0.0) } else { k };
+    }
+    w.add_sparkline(p.row, p.col as u16, &k)?;
+    Ok(true)
 }
 
 fn write_value(w: &mut x::Worksheet, r: u32, c: u16, v: &Value, f: &Format) -> Result<(), x::XlsxError> {

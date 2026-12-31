@@ -9,6 +9,7 @@ pub mod model;
 pub mod numfmt;
 pub mod ops;
 pub mod scalar;
+pub mod spark;
 pub mod ui;
 mod xlsx_read;
 mod xlsx_write;

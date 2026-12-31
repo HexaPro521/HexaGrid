@@ -902,6 +902,41 @@ fn draw_text(p: &Painter, c: &CellDraw, th: &Theme, z: f32) {
     p.with_clip_rect(p.clip_rect().intersect(clip)).galley(pos2(x, y), g, color);
 }
 
+/// The tiny chart of a cell, if it has one.
+fn draw_spark(app: &App, p: &Painter, q: Pos, rect: Rect, th: &Theme, z: f32) -> bool {
+    use crate::spark::{self, Kind};
+    let s = app.sheet();
+    let Some((n, kind)) = spark::of(&app.wb, &app.eng, s, q) else { return false };
+    let c = s.style(q).color.map_or(th.accent, theme::rgb);
+    let r = rect.shrink2(vec2(4.0, 3.0) * z);
+    if r.width() < 2.0 || r.height() < 2.0 {
+        return true;
+    }
+    let p = p.with_clip_rect(p.clip_rect().intersect(rect));
+    let at = spark::places(&n, kind);
+    let y = |v: f32| r.max.y - v * r.height();
+    if kind == Kind::Line {
+        let x = |i: usize| if n.len() == 1 { r.center().x } else { r.min.x + r.width() * i as f32 / (n.len() - 1) as f32 };
+        let pts: Vec<Pos2> = at.iter().enumerate().map(|(i, v)| pos2(x(i), y(v.0))).collect();
+        let last = pts[pts.len() - 1];
+        if pts.len() > 1 {
+            p.add(egui::Shape::line(pts, Stroke::new(1.5 * z.max(0.7), c)));
+        }
+        p.circle_filled(last, 2.2 * z.max(0.7), c);
+    } else {
+        let w = r.width() / n.len() as f32;
+        let gap = if w > 4.0 { (w * 0.2).min(3.0 * z) } else { 0.0 };
+        for (i, (low, high)) in at.iter().enumerate() {
+            let x = r.min.x + w * i as f32;
+            // Even a small value leaves a mark.
+            let (top, foot) = (y(*high), y(*low));
+            let bar = Rect::from_min_max(pos2(x + gap / 2.0, top.min(foot - 1.0)), pos2(x + w - gap / 2.0, foot));
+            p.rect_filled(bar, 0, if n[i] < 0.0 { c.gamma_multiply(0.55) } else { c });
+        }
+    }
+    true
+}
+
 fn paint(app: &App, ui: &egui::Ui, g: &Geo, th: &Theme) {
     let quads = [
         (false, false, Rect::from_min_max(g.split, g.body.max)),
@@ -997,7 +1032,9 @@ fn paint_quad(app: &App, p: &Painter, g: &Geo, th: &Theme, rows: &[(u32, f32, f3
                     }
                 }
             }
-            draw_text(p, &CellDraw { value: &vals[i], style: st, look: &look, rect, room, back: back(&look, st) }, th, z);
+            if !draw_spark(app, p, q, rect, th, z) {
+                draw_text(p, &CellDraw { value: &vals[i], style: st, look: &look, rect, room, back: back(&look, st) }, th, z);
+            }
         }
         // Text that starts left of the visible area and runs into it.
         if vals[0].is_empty() && c0.0 > g.freeze.1 && !(row_merged && merged(Pos::new(*row, c0.0))) {
@@ -1022,7 +1059,7 @@ fn paint_quad(app: &App, p: &Painter, g: &Geo, th: &Theme, rows: &[(u32, f32, f3
         let look = look_at(m.start, &v);
         p.rect_filled(rect.with_max_x(rect.max.x - 1.0).with_max_y(rect.max.y - 1.0), 0, th.sheet);
         fill(rect, &look, st);
-        if editing != Some(m.start) {
+        if editing != Some(m.start) && !draw_spark(app, p, m.start, rect, th, z) {
             draw_text(p, &CellDraw { value: &v, style: st, look: &look, rect, room: rect, back: back(&look, st) }, th, z);
         }
         if st.borders != [None; 4] {

@@ -161,6 +161,7 @@ ADDRESS|s|row, column, [absolute], [a1], [sheet]|Cell address as text.
 TRANSPOSE|x|array|Swaps rows and columns.
 FORMULATEXT|x|reference|Formula of a cell as text.
 HYPERLINK|s|url, [label]|Link text.
+SPARKLINE|x|range, [type]|A tiny chart in the cell. The type is "line", "column" or "winloss".
 @Arrays
 FILTER|x|array, include, [if_empty]|Keeps the rows that meet a condition.
 SORT|x|array, [index], [order], [by_column]|Sorts an array.

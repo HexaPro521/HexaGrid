@@ -310,3 +310,31 @@ fn too_large_files_are_refused() {
     let e = hexagrid::io::read(std::path::Path::new("a.xlsx"), &b).unwrap_err();
     assert!(e.contains("64-bit"), "{e}");
 }
+
+#[test]
+fn tiny_charts_live_in_excel_files() {
+    let mut wb = Workbook::default();
+    let s = &mut wb.sheets[0];
+    for (i, n) in [3.0, -1.0, 4.0, 1.0, 5.0].into_iter().enumerate() {
+        s.set_content(Pos::new(0, i as u32), Content::Value(Value::Num(n)));
+        s.set_content(Pos::new(1, i as u32), Content::Value(Value::Num(n * n)));
+    }
+    let all = [("G1", "SPARKLINE(A1:E1)"), ("G2", "SPARKLINE(A2:E2,\"column\")"), ("H1", "SPARKLINE(A1:E1,\"winloss\")"), ("H2", "SPARKLINE($A$1:$A$2)")];
+    for (p, f) in all {
+        s.set_content(at(p), Content::Formula(Arc::new(io::restore(f, None))));
+    }
+    assert_eq!((val(&wb, "G1"), val(&wb, "H1")), ("▆▁▇▃█".into(), "█▁███".into()));
+    let dir = tempdir("spark");
+    let path = dir.join("book.xlsx");
+    io::save(&path, &wb, &Engine::new(&wb), 1, b',').unwrap();
+    let mut xml = String::new();
+    let mut z = zip::ZipArchive::new(std::fs::File::open(&path).unwrap()).unwrap();
+    std::io::Read::read_to_string(&mut z.by_name("xl/worksheets/sheet1.xml").unwrap(), &mut xml).unwrap();
+    assert!(xml.contains("sparklineGroup") && !xml.contains("SPARKLINE("), "{xml}");
+    let l = io::load(&path).unwrap();
+    assert_eq!(l.warnings, Vec::<String>::new());
+    for (p, f) in all {
+        assert_eq!(text(&l.wb, p).replace('$', ""), format!("={f}").replace('$', ""));
+    }
+    std::fs::remove_dir_all(dir).unwrap();
+}

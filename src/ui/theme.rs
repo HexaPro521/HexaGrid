@@ -33,6 +33,8 @@ const fn theme(p: Palette, grid: u8) -> Theme {
         header_on: p.select,
     }
 }
+/// Tiny charts in cells, for Excel. In the window they have the accent colour.
+pub const SPARK: Rgb = [0x2E, 0x8B, 0x57];
 pub const LIGHT: Theme = theme(Palette::light(&GRID), 0xE2);
 pub const DARK: Theme = theme(Palette::dark(&GRID), 0x32);
 

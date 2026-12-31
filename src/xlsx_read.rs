@@ -396,6 +396,25 @@ pub fn read(bytes: &[u8]) -> Result<Loaded, String> {
         let d = doc(&t)?;
         let s = &mut wb.sheets[i];
         sheet(s, d.root_element(), &shared, &sty, &col, &mut warn, date1904);
+        for g in deep(d.root(), "sparklineGroup") {
+            let kind = match g.attribute("type") {
+                Some("column") => ",\"column\"",
+                Some("stacked") => ",\"winloss\"",
+                _ => "",
+            };
+            for k in deep(g, "sparkline") {
+                let at = kid(k, "sqref").and_then(|n| n.text()).and_then(range);
+                let (Some(at), Some(t)) = (at, kid(k, "f").and_then(|n| n.text())) else { continue };
+                // The own sheet need not be named.
+                let own = [format!("{}!", s.name), format!("'{}'!", s.name.replace('\'', "''"))];
+                let t = own.iter().find_map(|o| t.strip_prefix(o.as_str())).unwrap_or(t);
+                let free = s.cells.get(&at.start).is_none_or(|c| matches!(c.content, Content::Empty));
+                match Formula::arc(&format!("SPARKLINE({t}{kind})")) {
+                    Ok(f) if free => s.set_content(at.start, Content::Formula(f)),
+                    _ => drop(warn.insert("Some tiny charts in cells")),
+                }
+            }
+        }
         for (kind, target) in rels(&mut z, path).into_values() {
             match kind.as_str() {
                 "comments" => {

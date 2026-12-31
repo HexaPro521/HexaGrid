@@ -637,6 +637,11 @@ fn special(ev: &Ev, name: &str, args: &[Expr]) -> R {
             }
             n(s)
         }
+        "SPARKLINE" => {
+            let kind = v.get(1).map(|x| text(&ev.first(x.clone()))).transpose()?.unwrap_or_default();
+            let kind = crate::spark::Kind::parse(&kind).ok_or(ErrKind::Value)?;
+            crate::spark::letters(&crate::spark::numbers(&arr(0)?.data), kind).map(Val::S)
+        }
         "RAND" => n(scalar::random()),
         "NOW" => n(crate::numfmt::now_serial()),
         "TODAY" => n(crate::numfmt::now_serial().floor()),

@@ -28,7 +28,8 @@ The program is `target/release/hexagrid` (`hexagrid.exe` on Windows).
   F4 for absolute references, fill handle, Alt+Enter for a new line.
 - **Format**: fonts, colours, borders, alignment, wrapping, merged cells, number formats, conditional formatting.
 - **Data**: sort, filter, summary tables (pivot tables: up to four levels of rows, columns and several values, updated with one click), goal seek (the number that makes a formula give a result), find and replace, validation lists, duplicate removal, names, notes.
-- **Charts**: column, stacked column, bar, line, area, scatter, pie, doughnut.
+- **Charts**: column, stacked column, bar, line, area, scatter, pie, doughnut. Tiny ones inside a cell with
+  `=SPARKLINE(A1:F1, "column")`, which Excel files keep.
 - **Files**: its own `.hexagrid` (older versions: `.hexa`), `.xlsx`, `.csv`, `.tsv`. Exports `.html`. Prints through the browser.
 - **Graphics**: drawn on the GPU with Vulkan on Windows and Linux (DirectX 12 as the backup on Windows) and Metal on
   macOS. OpenGL is used only if none of these work. The Help window (F1) shows what is in use.

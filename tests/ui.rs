@@ -809,3 +809,30 @@ fn csv_files_keep_their_separator() {
     assert_eq!(std::fs::read_to_string(&b).unwrap(), "\u{feff}a|b\r\n");
     let _ = std::fs::remove_dir_all(d);
 }
+
+#[test]
+fn tiny_charts_are_drawn_in_cells() {
+    let mut h = start(true);
+    let a = app(&mut h);
+    let mut wb = a.wb.clone();
+    let s = &mut wb.sheets[0];
+    for (r, (name, all)) in [("Apples", [3.0, 5.0, 4.0, 8.0, 7.0, 11.0]), ("Pears", [9.0, 7.0, 8.0, 4.0, 5.0, 2.0]), ("Profit", [2.0, -3.0, 4.0, -1.0, 5.0, 6.0])].into_iter().enumerate() {
+        let r = r as u32;
+        s.set_content(Pos::new(r, 0), Content::Value(Value::text(name)));
+        for (c, n) in all.into_iter().enumerate() {
+            s.set_content(Pos::new(r, c as u32 + 1), Content::Value(Value::Num(n)));
+        }
+        for (c, kind) in ["line", "column", "winloss"].into_iter().enumerate() {
+            let f = format!("SPARKLINE(B{0}:G{0},\"{kind}\")", r + 1);
+            s.set_content(Pos::new(r, c as u32 + 7), Content::Formula(std::sync::Arc::new(hexagrid::io::restore(&f, None))));
+        }
+        s.row_h.insert(r, 34.0);
+    }
+    a.change(move |old, _| Ok(*old = wb));
+    h.run_steps(3);
+    shot(&mut h, "tiny-charts");
+    let a = app(&mut h);
+    let one = |a: &App, p: &str| hexagrid::spark::of(&a.wb, &a.eng, &a.wb.sheets[0], pos(p));
+    assert_eq!(one(a, "I3").unwrap(), (vec![2.0, -3.0, 4.0, -1.0, 5.0, 6.0], hexagrid::spark::Kind::Column));
+    assert!(one(a, "A1").is_none() && one(a, "Z9").is_none());
+}
