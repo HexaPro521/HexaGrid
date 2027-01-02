@@ -4,7 +4,7 @@
 export function pick_file(done) {
   const i = document.createElement("input");
   i.type = "file";
-  i.accept = ".hexagrid,.hexa,.xlsx,.xlsm,.csv,.tsv,.txt";
+  i.accept = ".hexagrid,.hexa,.xlsx,.xlsm,.xls,.xlsb,.ods,.csv,.tsv,.json,.txt";
   i.style.display = "none";
   i.onchange = async () => {
     const f = i.files[0];

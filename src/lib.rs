@@ -12,5 +12,6 @@ pub mod scalar;
 pub mod spark;
 pub mod templates;
 pub mod ui;
+mod old_read;
 mod xlsx_read;
 mod xlsx_write;

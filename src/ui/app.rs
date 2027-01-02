@@ -1124,7 +1124,7 @@ impl App {
             #[cfg(not(target_arch = "wasm32"))]
             Next::Open(None) => {
                 let f = rfd::FileDialog::new()
-                    .add_filter("Spreadsheets", &[io::EXT, "hexa", "xlsx", "xlsm", "csv", "tsv", "txt"])
+                    .add_filter("Spreadsheets", &[io::EXT, "hexa", "xlsx", "xlsm", "xls", "xlsb", "ods", "csv", "tsv", "json", "txt"])
                     .add_filter("All files", &["*"]);
                 if let Some(p) = f.pick_file() {
                     self.open(&p);

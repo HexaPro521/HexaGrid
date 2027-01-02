@@ -31,7 +31,7 @@ The program is `target/release/hexagrid` (`hexagrid.exe` on Windows).
 - **Finished sheets** to start with: a budget, an invoice, grades and a year calendar. File > New from.
 - **Charts**: column, stacked column, bar, line, area, scatter, pie, doughnut. Tiny ones inside a cell with
   `=SPARKLINE(A1:F1, "column")`, which Excel files keep.
-- **Files**: its own `.hexagrid` (older versions: `.hexa`), `.xlsx`, `.csv`, `.tsv`. Exports `.html`. Prints through the browser.
+- **Files**: its own `.hexagrid` (older versions: `.hexa`), `.xlsx`, `.csv`, `.tsv`. Also opens `.ods`, old `.xls`, `.xlsb` (values and formulas) and lists in `.json`. Exports `.html`. Prints through the browser.
 - **Graphics**: drawn on the GPU with Vulkan on Windows and Linux (DirectX 12 as the backup on Windows) and Metal on
   macOS. OpenGL is used only if none of these work. The Help window (F1) shows what is in use.
 - **Animations**: short, and never in the way of typing. *View > Animations* turns them off; by default HexaGrid follows

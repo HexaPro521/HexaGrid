@@ -35,9 +35,8 @@ pub fn read(path: &Path, bytes: &[u8]) -> Result<Loaded, String> {
     let mut l = match extension(path).as_str() {
         "xlsx" | "xlsm" | "xltx" | "xltm" => xlsx_read::read(bytes)?,
         EXT | "hexa" => Loaded { wb: from_json(bytes)?, warnings: vec![], separator: None },
-        "xls" | "xlsb" | "ods" => {
-            return Err("This file format is not supported. Save the file as .xlsx or .csv first.".into());
-        }
+        e @ ("xls" | "xlsb" | "ods") => crate::old_read::read(e, bytes)?,
+        "json" => Loaded { wb: records(bytes)?, warnings: vec![], separator: None },
         ext => {
             let name = path.file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or_default();
             let text = decode(bytes);
@@ -51,6 +50,57 @@ pub fn read(path: &Path, bytes: &[u8]) -> Result<Loaded, String> {
         l.wb = Workbook::default();
     }
     Ok(l)
+}
+
+/// A list in JSON: each entry is a row, and the names of its parts are the columns.
+fn records(b: &[u8]) -> Result<Workbook, String> {
+    use serde_json::Value as J;
+    let j: J = serde_json::from_str(&decode(b)).map_err(|e| format!("This is not valid JSON: {e}"))?;
+    let rows = match j {
+        J::Array(a) => a,
+        // Often the list is inside of something: the longest one counts.
+        J::Object(o) => match o.values().filter_map(J::as_array).max_by_key(|a| a.len()) {
+            Some(a) => a.clone(),
+            None => vec![J::Object(o)],
+        },
+        v => vec![v],
+    };
+    let mut wb = Workbook::default();
+    let s = &mut wb.sheets[0];
+    let value = |v: &J| match v {
+        J::Null => None,
+        J::Bool(b) => Some(Value::Bool(*b)),
+        J::Number(n) => n.as_f64().map(Value::Num),
+        J::String(t) => Some(Value::text(t)),
+        v => Some(Value::text(v.to_string())),
+    };
+    let mut names: Vec<String> = vec![];
+    let head = rows.iter().any(J::is_object) as u32;
+    for (r, row) in (head..MAX_ROWS).zip(&rows) {
+        let mut put = |c: usize, v: &J| {
+            if c < MAX_COLS as usize && let Some(v) = value(v) {
+                s.set_content(Pos::new(r, c as u32), Content::Value(v));
+            }
+        };
+        match row {
+            J::Object(o) => {
+                for (k, v) in o {
+                    let c = names.iter().position(|n| n == k).unwrap_or_else(|| {
+                        names.push(k.clone());
+                        names.len() - 1
+                    });
+                    put(c, v);
+                }
+            }
+            J::Array(a) => a.iter().enumerate().for_each(|(c, v)| put(c, v)),
+            v => put(0, v),
+        }
+    }
+    for (c, n) in names.iter().take(MAX_COLS as usize).enumerate() {
+        s.set_content(Pos::new(0, c as u32), Content::Value(Value::text(n)));
+        s.set_style(Pos::new(0, c as u32), Arc::new(Style { bold: true, ..Default::default() }));
+    }
+    Ok(wb)
 }
 
 /// Writes to a temporary file first, so a failure never damages the old file.
